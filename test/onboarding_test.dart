@@ -126,15 +126,20 @@ void main() {
     expect(find.byKey(const Key('onboarding_ready')), findsOneWidget);
     expect(permissions.asked, isEmpty);
 
-    await act(tester);
+    // And so is the practice ride.
+    expect(find.text('Start practice ride'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('onboarding_skip')));
+    await tester.pumpAndSettle();
     expect(done, ['done']);
   });
 
   testWidgets('every step advances, and the last one finishes', (tester) async {
     final (permissions, done) = await pump(tester);
-    for (var i = 0; i < 6; i++) {
+    for (var i = 0; i < 5; i++) {
       await act(tester);
     }
+    await tester.tap(find.byKey(const Key('onboarding_skip')));
+    await tester.pumpAndSettle();
 
     expect(done, ['done']);
     expect(permissions.asked, ['whileInUse', 'openSettings', 'notifications']);
@@ -235,7 +240,8 @@ void main() {
 
       expect(find.byKey(const Key('onboarding_oem')), findsNothing);
       expect(find.byKey(const Key('onboarding_ready')), findsOneWidget);
-      await act(tester);
+      await tester.tap(find.byKey(const Key('onboarding_skip')));
+      await tester.pumpAndSettle();
       expect(done, ['done']);
     });
 
@@ -248,7 +254,8 @@ void main() {
         await tester.tap(find.byKey(const Key('onboarding_skip')));
         await tester.pumpAndSettle();
       }
-      await act(tester);
+      await tester.tap(find.byKey(const Key('onboarding_skip')));
+      await tester.pumpAndSettle();
       expect(done, ['done'], reason: 'refusing never traps anyone');
     });
   });
@@ -266,7 +273,8 @@ void main() {
     expect(find.byKey(const Key('onboarding_battery')), findsNothing);
     expect(find.byKey(const Key('onboarding_ready')), findsOneWidget);
 
-    await act(tester);
+    await tester.tap(find.byKey(const Key('onboarding_skip')));
+    await tester.pumpAndSettle();
     expect(done, ['done']);
   });
 }
@@ -375,14 +383,14 @@ void _entryGateTests() {
     expect(await db.hasSeenOnboarding(), isFalse);
 
     // Walk the whole flow: welcome, then skip the four permission screens,
-    // then the ready screen's action.
+    // then the practice ride.
     await tester.tap(find.byKey(const Key('onboarding_action')));
     await tester.pumpAndSettle();
     for (var i = 0; i < 4; i++) {
       await tester.tap(find.byKey(const Key('onboarding_skip')));
       await tester.pumpAndSettle();
     }
-    await tester.tap(find.byKey(const Key('onboarding_action')));
+    await tester.tap(find.byKey(const Key('onboarding_skip')));
     await tester.pumpAndSettle();
 
     // The flag is written, and the gate has already moved on without a

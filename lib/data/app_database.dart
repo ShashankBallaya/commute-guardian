@@ -56,6 +56,18 @@ class JourneyRecords extends Table {
   /// under it. Storing the chain ids instead would make every old row depend
   /// on a station table that Dadar has already been split in once.
   TextColumn get viaLabel => text().nullable()();
+
+  /// DID THE ALARM DO ITS JOB. How many stations it rang for, how many the
+  /// rider answered, and the station the train had last passed at the latest
+  /// answer. A ride with a change of trains has two alarms, so these are counts.
+  ///
+  /// NULL on rows written before schema 5, which is not the same as zero: those
+  /// rides had alarms and nobody wrote down what happened. This was only ever
+  /// sent as anonymous counts, so no phone could say whether its own alarm had
+  /// ever worked.
+  IntColumn get alarmsRung => integer().nullable()();
+  IntColumn get alarmsAnswered => integer().nullable()();
+  TextColumn get wokenAtName => text().nullable()();
 }
 
 /// One route the rider saved, so Screen 1 can offer it as a card.
@@ -66,7 +78,7 @@ class JourneyRecords extends Table {
 class SavedRoutes extends Table {
   IntColumn get id => integer().autoIncrement()();
 
-  /// What the rider calls it: "Home", "Work". Asked for at journey end, when
+  /// What the rider calls it: "Home", "Work", or their own word. Asked for at journey end, when
   /// the route has proven real.
   TextColumn get label => text()();
   TextColumn get destinationStationId => text()();
@@ -119,7 +131,7 @@ class AppDatabase extends _$AppDatabase {
   }
 
   @override
-  int get schemaVersion => 4;
+  int get schemaVersion => 5;
 
   /// Existing installs already hold rides (the 3T has recorded some), so the
   /// battery columns are ADDED to the live table rather than the database
@@ -146,6 +158,11 @@ class AppDatabase extends _$AppDatabase {
       if (from < 4) {
         await m.addColumn(journeyRecords, journeyRecords.viaLabel);
       }
+      if (from < 5) {
+        await m.addColumn(journeyRecords, journeyRecords.alarmsRung);
+        await m.addColumn(journeyRecords, journeyRecords.alarmsAnswered);
+        await m.addColumn(journeyRecords, journeyRecords.wokenAtName);
+      }
     },
   );
 
@@ -161,6 +178,9 @@ class AppDatabase extends _$AppDatabase {
     String? viaLabel,
     int? batteryStartPct,
     int? batteryEndPct,
+    int? alarmsRung,
+    int? alarmsAnswered,
+    String? wokenAtName,
   }) {
     return into(journeyRecords).insert(
       JourneyRecordsCompanion.insert(
@@ -175,6 +195,9 @@ class AppDatabase extends _$AppDatabase {
         viaLabel: Value(viaLabel),
         batteryStartPct: Value(batteryStartPct),
         batteryEndPct: Value(batteryEndPct),
+        alarmsRung: Value(alarmsRung),
+        alarmsAnswered: Value(alarmsAnswered),
+        wokenAtName: Value(wokenAtName),
       ),
     );
   }
@@ -185,6 +208,27 @@ class AppDatabase extends _$AppDatabase {
       ..orderBy([(t) => OrderingTerm.desc(t.endedAt)])
       ..limit(limit);
     return query.get();
+  }
+
+  /// A ride ended this soon, short of its stop, was a wrong press or a test and
+  /// not a journey.
+  static const falseStart = Duration(minutes: 3);
+
+  /// What History shows: [recent] without the false starts.
+  ///
+  /// HIDDEN, NOT DELETED, and never when the alarm rang or the rider arrived. A
+  /// ride somebody might ask about has to stay findable.
+  Future<List<JourneyRecord>> historyRides({int limit = 20}) async {
+    final rides = await recent(limit: limit * 3);
+    return rides
+        .where(
+          (ride) =>
+              ride.reachedDestination ||
+              (ride.alarmsRung ?? 0) > 0 ||
+              ride.endedAt.difference(ride.startedAt) >= falseStart,
+        )
+        .take(limit)
+        .toList();
   }
 
   /// Distinct destinations by most recent ride, the feed for Screen 1's
@@ -223,19 +267,19 @@ class AppDatabase extends _$AppDatabase {
 
   /// ONE ROUTE PER LABEL, so saving is also how a rider corrects one.
   ///
-  /// Screen 5 offers exactly two names, Home and Work, and a rider whose Home
-  /// moves has no other way to fix it: there is no edit screen and no delete
-  /// gesture, by design (see Screen 1). Riding to the new one and tapping Home
-  /// again replaces it, which is the behaviour anyone would expect from a slot
-  /// with a name on it. It also caps free saved routes at two without a rule
-  /// that has to be written down or enforced anywhere.
+  /// A rider whose Home moves rides to the new one and taps Home again, which is
+  /// the behaviour anyone would expect from a slot with a name on it.
+  ///
+  /// "college" AND "College" ARE ONE NAME, now that riders type their own.
   Future<void> saveRoute({
     required String label,
     required String destinationStationId,
     required String destinationName,
   }) {
     return transaction(() async {
-      await (delete(savedRoutes)..where((t) => t.label.equals(label))).go();
+      await (delete(
+        savedRoutes,
+      )..where((t) => t.label.lower().equals(label.toLowerCase()))).go();
       await into(savedRoutes).insert(
         SavedRoutesCompanion.insert(
           label: label,

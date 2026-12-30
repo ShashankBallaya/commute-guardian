@@ -90,6 +90,16 @@ const reachedIndexKey = 'reached_index';
 /// the index does not: see `GeofenceChainService.onProgress`.
 const atStationKey = 'at_station';
 
+/// The alarms of this ride, for the history row: the stations it rang for, the
+/// ones the rider answered, both comma-joined ids, and where the train was at
+/// the last answer.
+///
+/// IDS AND NOT COUNTS, so an alarm that a call or a restart brings back is
+/// still one alarm.
+const alarmsRangKey = 'alarms_rang';
+const alarmsAnsweredKey = 'alarms_answered';
+const wokenAtKey = 'woken_at_station';
+
 /// When the ride started, epoch millis, and the battery it started on.
 ///
 /// THE HISTORY ROW'S SEED. These used to be widget fields, so swiping the app
@@ -394,7 +404,8 @@ class GeofenceTaskHandler extends TaskHandler {
             reachedIndex: _reachedIndex,
             atStation: _atStation,
             language: chain.language,
-            arrival: _arrival,
+            arrival: _timing.arrival,
+            held: _timing.held,
           );
     if (words.text.isEmpty || words == _shownWords) return;
     _shownWords = words;
@@ -409,9 +420,25 @@ class GeofenceTaskHandler extends TaskHandler {
   String? _wakeStationId;
   ({String title, String text})? _shownWords;
 
+  /// Adds [id] to the stored set under [key]. One at a time, because each reads
+  /// what the last one wrote.
+  Future<void> _noteAlarm(String key, String id) => _alarmWrites = _alarmWrites
+      .then((_) async {
+        final ids = {
+          ...?routeChainFromStore(
+            await FlutterForegroundTask.getData<String>(key: key),
+          ),
+        };
+        if (!ids.add(id)) return;
+        await FlutterForegroundTask.saveData(key: key, value: ids.join(','));
+      })
+      .catchError((Object _) {});
+
+  Future<void> _alarmWrites = Future.value();
+
   Map<String, double>? _legMinutes;
   ArrivalEstimate? _estimate;
-  ArrivalRange? _arrival;
+  RideTiming _timing = noTiming;
   Timer? _arrivalStale;
 
   /// Works the arrival estimate out from this fix and shows it if it changed.
@@ -439,17 +466,20 @@ class GeofenceTaskHandler extends TaskHandler {
     _arrivalStale?.cancel();
     _arrivalStale = Timer(
       const Duration(seconds: 90),
-      () => _showArrival(null),
+      () => _showArrival(noTiming),
     );
   }
 
-  void _showArrival(ArrivalRange? range) {
-    if (range == _arrival) return;
-    _arrival = range;
+  void _showArrival(RideTiming timing) {
+    if (timing == _timing) return;
+    _timing = timing;
+    final range = timing.arrival;
     FlutterForegroundTask.sendDataToMain({
       'arrival': [
         if (range != null) ...[range.from, range.to],
       ],
+      'nextMinutes': timing.nextMinutes,
+      'held': timing.held,
     });
     _updateNotificationText();
   }
@@ -541,6 +571,15 @@ class GeofenceTaskHandler extends TaskHandler {
         _reachedIndex = reachedIndex;
         _atStation = atStation;
         _updateNotificationText();
+      },
+      onAlarmRang: (stationId) =>
+          unawaited(_noteAlarm(alarmsRangKey, stationId)),
+      onAlarmAnswered: (stationId, atStationId) {
+        unawaited(_noteAlarm(alarmsAnsweredKey, stationId));
+        FlutterForegroundTask.saveData(
+          key: wokenAtKey,
+          value: atStationId ?? '',
+        );
       },
       onWakeLadderLive: (live, rung, climbing, stationId) {
         _wakeLadderLive = live;

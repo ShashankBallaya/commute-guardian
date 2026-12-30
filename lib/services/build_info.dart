@@ -35,7 +35,7 @@ class BuildInfo {
 
   static const buildNumber = String.fromEnvironment(
     'BUILD_NUMBER',
-    defaultValue: '4017',
+    defaultValue: '4018',
   );
 
   static bool get isNamedBuild => sha.isNotEmpty;

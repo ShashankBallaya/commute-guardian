@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -56,7 +57,10 @@ class AlarmTrial extends AutoDisposeNotifier<bool> {
     return false;
   }
 
-  void start() {
+  /// [hold] rings at the last step until [stop], as a real alarm does. Settings
+  /// leaves it off, so a sample ends by itself. [onStep] says which step just
+  /// began, from 1.
+  void start({bool hold = false, void Function(int step)? onStep}) {
     if (state) return;
     state = true;
     final turn = ++_turn;
@@ -66,7 +70,7 @@ class AlarmTrial extends AutoDisposeNotifier<bool> {
       _volumeBefore ??= await client.raiseAlarmVolume();
       if (turn != _turn) return;
       await client.setMediaSession(true);
-      _step(turn, 0);
+      _step(turn, 0, hold, onStep);
     });
   }
 
@@ -79,15 +83,19 @@ class AlarmTrial extends AutoDisposeNotifier<bool> {
     _queue(() => _silence(client));
   }
 
-  void _step(int turn, int rung) {
+  void _step(int turn, int rung, bool hold, void Function(int step)? onStep) {
     if (turn != _turn) return;
-    if (rung >= WakeEscalation.rungVolumes.length) {
+    const volumes = WakeEscalation.rungVolumes;
+    if (rung >= volumes.length && !hold) {
       stop();
       return;
     }
-    unawaited(_output.ensureToneAt(WakeEscalation.rungVolumes[rung]));
+    onStep?.call(rung + 1);
+    unawaited(
+      _output.ensureToneAt(volumes[math.min(rung, volumes.length - 1)]),
+    );
     unawaited(_output.vibrate());
-    _next = Timer(stepLength, () => _step(turn, rung + 1));
+    _next = Timer(stepLength, () => _step(turn, rung + 1, hold, onStep));
   }
 
   Future<void> _silence(RideServiceClient client) async {

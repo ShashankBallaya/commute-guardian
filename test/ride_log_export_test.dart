@@ -30,6 +30,18 @@ void main() {
 
   String nameOf(File f) => f.path.split(Platform.pathSeparator).last;
 
+  test(
+    'the message names the phone, which is always the first question',
+    () async {
+      writeLog('geofence_log_2026-12-30T08-00-00.000.txt');
+      ShareParams? sent;
+      await RideLogExport(
+        shareSheet: (params) async => sent = params,
+      ).share(from: dir, phone: 'Redmi Note 7, Android API 29.');
+      expect(sent!.text, 'My last ride.\nRedmi Note 7, Android API 29.');
+    },
+  );
+
   test('an empty directory yields no logs', () {
     expect(RideLogExport.recentLogs(dir), isEmpty);
   });
@@ -155,5 +167,36 @@ void main() {
 
     final problem = await export.share(from: dir);
     expect(problem, contains('Could not open the share sheet'));
+  });
+
+  group('old logs on the phone', () {
+    String day(int n) => DateTime(
+      2027,
+      1,
+      1,
+    ).add(Duration(days: n)).toIso8601String().replaceAll(':', '-');
+
+    test('the newest thirty stay, and nothing else is touched', () {
+      for (var n = 0; n < 33; n++) {
+        writeLog('geofence_log_${day(n)}.txt');
+      }
+      writeLog('journey_history.sqlite');
+      RideLogExport.pruneOldLogs(dir);
+
+      final left = dir.listSync().whereType<File>().map(nameOf).toSet();
+      expect(left, hasLength(31));
+      expect(left, contains('journey_history.sqlite'));
+      expect(left, contains('geofence_log_${day(32)}.txt'));
+      expect(left, isNot(contains('geofence_log_${day(2)}.txt')));
+      expect(left, contains('geofence_log_${day(3)}.txt'));
+    });
+
+    test('A RIDE FROM BEFORE THIS RULE IS NEVER DELETED', () {
+      for (var n = 0; n < 40; n++) {
+        writeLog('geofence_log_2026-08-${10 + n % 20}T0${n ~/ 20}.txt');
+      }
+      RideLogExport.pruneOldLogs(dir);
+      expect(dir.listSync(), hasLength(40));
+    });
   });
 }

@@ -48,12 +48,7 @@ class AppSettingsNotifier extends AsyncNotifier<AppSettings> {
         shareAnonymousUsageKey,
         fallback.shareAnonymousUsage,
       ),
-      // COERCED, NOT JUST HIDDEN. A phone that stored hindi before the
-      // picker was locked would otherwise keep riding in a language the
-      // rider can no longer see, let alone change back.
-      language: _selectableOnly(
-        AppLanguage.fromTag(await _db.flag(languageKey)),
-      ),
+      language: AppLanguage.fromTag(await _db.flag(languageKey)),
     );
   }
 
@@ -99,20 +94,8 @@ class AppSettingsNotifier extends AsyncNotifier<AppSettings> {
     _now.copyWith(shareAnonymousUsage: on),
   );
 
-  Future<void> setLanguage(AppLanguage language) => _set(
-    languageKey,
-    _selectableOnly(language).tag,
-    _now.copyWith(language: _selectableOnly(language)),
-  );
-
-  /// English unless the language is one a rider may pick today.
-  ///
-  /// Belt and braces: the picker cannot offer a locked language, so nothing
-  /// should reach here holding one. It exists because the cost of being wrong
-  /// is a rider woken in a voice the app has no clips for, and the cost of
-  /// the check is one list lookup.
-  static AppLanguage _selectableOnly(AppLanguage language) =>
-      language.isSelectable ? language : AppLanguage.english;
+  Future<void> setLanguage(AppLanguage language) =>
+      _set(languageKey, language.tag, _now.copyWith(language: language));
 
   AppSettings get _now => state.valueOrNull ?? const AppSettings();
 }
@@ -150,7 +133,9 @@ final ttsLanguageGatewayProvider = Provider<TtsLanguageGateway>(
 
 /// Which languages this device can actually speak. See the gateway for why the
 /// picker asks instead of assuming.
-final availableLanguagesProvider = FutureProvider<Set<AppLanguage>>(
+///
+/// autoDispose, so a rider who leaves to install a voice finds it on return.
+final availableLanguagesProvider = FutureProvider.autoDispose<Set<AppLanguage>>(
   (ref) => ref.watch(ttsLanguageGatewayProvider).available(),
 );
 

@@ -160,8 +160,8 @@ void main() {
     tester,
   ) async {
     // Seen on the 3T on 29 Jul: three bench runs all rendered "0 min", which
-    // reads as a field that failed to load rather than a very short ride. A
-    // rider who starts a journey and cancels on the platform gets this too.
+    // reads as a field that failed to load rather than a very short ride. One
+    // that never got there is a false start and is not listed at all.
     await pumpHistory(
       tester,
       rides: [
@@ -171,7 +171,7 @@ void main() {
           start: DateTime(2026, 7, 28, 22, 1, 5),
           end: DateTime(2026, 7, 28, 22, 1, 49),
           stations: 2,
-          reached: false,
+          reached: true,
         ),
       ],
     );
@@ -351,5 +351,20 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byType(HistoryScreen), findsOneWidget);
+  });
+
+  test('what the alarm did is said once, and only when it is known', () {
+    expect(alarmWords(), isNull, reason: 'a ride from before it was kept');
+    expect(alarmWords(rung: 0, answered: 0), isNull);
+    expect(
+      alarmWords(rung: 1, answered: 1, wokenAt: 'Kalwa'),
+      'Woken at Kalwa',
+    );
+    expect(alarmWords(rung: 1, answered: 1), 'Alarm answered');
+    expect(
+      alarmWords(rung: 2, answered: 1, wokenAt: 'Kalwa'),
+      'Alarm not answered',
+      reason: 'the change was answered and the stop was not',
+    );
   });
 }

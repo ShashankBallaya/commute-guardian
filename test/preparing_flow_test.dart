@@ -22,6 +22,13 @@ import 'support/fake_ride_service_client.dart';
 /// The thing most worth pinning is the NEGATIVE: on an ordinary ride this flow
 /// must never appear. The fix is normally already held, so a gate that pushed
 /// itself unconditionally would flash a progress screen on every journey.
+/// The real voice never answers in a test, so its limit has to run out before
+/// the test may end.
+Future<void> leaveTheWindow(WidgetTester tester) async {
+  await tester.pumpWidget(const SizedBox());
+  await tester.pump(CommitAnnouncer.budget);
+}
+
 void main() {
   // Reduced motion: the rider's dot breathes for as long as it is on screen, so
   // pumpAndSettle would never find a quiet frame. The three second window keeps
@@ -437,6 +444,7 @@ void main() {
         findsOneWidget,
         reason: 'a clear report still goes straight to the commit window',
       );
+      await leaveTheWindow(tester);
     });
 
     testWidgets(
@@ -463,6 +471,7 @@ void main() {
           findsNothing,
           reason: 'a row disappearing is its own feedback',
         );
+        await leaveTheWindow(tester);
       },
     );
 
@@ -602,6 +611,7 @@ void main() {
         findsNothing,
         reason: 'a row disappearing is its own feedback; do not narrate it',
       );
+      await leaveTheWindow(tester);
     });
 
     testWidgets('a second press during the check is refused', (tester) async {

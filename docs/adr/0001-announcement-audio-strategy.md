@@ -30,9 +30,11 @@ What it costs, stated plainly:
 
 - About 13.5 MB on every rider's download, and 13.5 MB again on disk, because the pack is copied out of the assets at first launch rather than played from them. That copy is what keeps the ride's audio path, which has been ridden, untouched.
 - A clip fix now needs an app release. The static bucket was the option that avoided that, and it is the option to revisit if clip churn ever becomes real. `adb push` still overrides the bundled pack, so a re-cut clip can be tried on a phone without a rebuild.
-- Hindi and Marathi are NOT bundled, because neither has a usable pack: hi-IN has 864 clips, no manifest, and templates that moved under `f0ad04a`; mr-IN has 9. The Settings picker is locked to English and shows both as coming soon, which is an honest statement of the same fact. Bundling all three at this format would be about 31 MB, so size is no longer what stands in the way.
+- Hindi and Marathi are NOT bundled, because neither has a usable pack: hi-IN has 864 clips, no manifest, and templates that moved under `f0ad04a`; mr-IN has 9. The Settings picker was locked to English until 30 Dec 2026, when the owner opened both on the phone's own voice. Bundling all three at this format would be about 31 MB, so size is no longer what stands in the way.
 
 ## The bad clips this work found, 19 Aug 2026
+
+**30 Dec 2026: on Android the wake lines play from the pack too.** The pack always held them (the check-in and "wake up" for each stop) and nothing played them: every wake line went to device TTS, so a phone with a broken voice engine lost the words of its alarm and kept only the tone and the buzz. The order is now recording, then device TTS with the same sentence, and the rider's answer cuts either one. iOS stays on device TTS here, because playing a file sets the ducking session and would break the exclusive hold the alarm needs. Three lines have no recording and fall to device TTS: the check-in at Jogeshwari, and "wake up" at Bhivpuri Road and Tilak Nagar.
 
 Nine clips of 889 carry more audio than their sentence, and are dropped from the bundled manifest by `tool/build_clip_assets.py`. A dropped key falls to device TTS speaking the identical sentence, so the cost is one line in the old voice.
 

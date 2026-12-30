@@ -119,11 +119,13 @@ class CommitAnnouncer {
   /// never a decision: nothing about starting a ride may depend on it.
   Future<bool> speak(String line, {required AppLanguage language}) async {
     try {
-      await _tts.setLanguage(language.tag);
+      // BOUNDED, like the line itself: a phone whose voice engine never
+      // answers would hold the ride at this window for ever.
+      await _tts.setLanguage(language.tag).timeout(budget);
       // The same rate the ride speaks at, so the window does not sound like a
       // different app from the announcements that follow it.
-      await _tts.setSpeechRate(0.45);
-      await _tts.awaitSpeakCompletion(true);
+      await _tts.setSpeechRate(0.45).timeout(budget);
+      await _tts.awaitSpeakCompletion(true).timeout(budget);
       if (Platform.isIOS) {
         // DUCK, DO NOT SEIZE. The rider may be listening to something, and
         // this line is three seconds long. Deliberately NOT setSharedInstance:

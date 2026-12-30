@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../state/ride_providers.dart';
 import '../state/ride_speed.dart';
 import '../theme/motion.dart';
 import '../theme/palette.dart';
@@ -31,10 +32,13 @@ import '../widgets/swap.dart';
 /// whole claim is that it knows where you are, inventing data to look smooth is
 /// not a trade worth making.
 class SpeedScreen extends ConsumerStatefulWidget {
-  const SpeedScreen({super.key, this.lineId});
+  const SpeedScreen({super.key, this.lineId, this.stations = const []});
 
   /// The line the ride is on, for its colour.
   final String? lineId;
+
+  /// The names along the ride, origin first, to say what comes next.
+  final List<String> stations;
 
   @override
   ConsumerState<SpeedScreen> createState() => _SpeedScreenState();
@@ -87,6 +91,8 @@ class _SpeedScreenState extends ConsumerState<SpeedScreen> {
               _SpeedLine(kmh: shown, maxKmh: speed.maxKmh, color: color),
               const SizedBox(height: 8),
               _FastestLine(maxKmh: speed.maxKmh),
+              const SizedBox(height: 26),
+              _NextStation(stations: widget.stations),
               const Spacer(flex: 2),
             ],
           ),
@@ -202,6 +208,42 @@ class _NoReading extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// "Thane in about 3 min", or the bare name when the minutes are not known.
+class _NextStation extends ConsumerWidget {
+  const _NextStation({required this.stations});
+
+  final List<String> stations;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final reached = ref.watch(liveRideProvider).valueOrNull?.reachedIndex ?? -1;
+    final timing = ref.watch(arrivalProvider);
+    // Before the origin is reached the next name is where the rider stands.
+    final next = reached < 0 ? null : stations.elementAtOrNull(reached + 1);
+    final minutes = timing.nextMinutes;
+    // Its height is held, so the number above never moves.
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 28),
+      child: next == null
+          ? null
+          : Text(
+              timing.held
+                  ? 'Held up. Next: $next'
+                  : minutes == null
+                  ? 'Next: $next'
+                  : '$next in about $minutes min',
+              key: const Key('speed_next_station'),
+              style: TextStyle(
+                fontSize: TypeScale.stop,
+                height: 1.2,
+                fontWeight: FontWeight.w600,
+                color: context.palette.text,
+              ),
+            ),
     );
   }
 }

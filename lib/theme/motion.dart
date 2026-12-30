@@ -23,6 +23,10 @@ abstract final class Motion {
   /// turned round, so the old child leaves first.
   static const easeOutReversed = Cubic(0.68, 0, 0.77, 0);
 
+  /// Something that travels from one place on the screen to another: it gathers
+  /// speed and brakes, as a train does.
+  static const travel = Cubic(0.77, 0, 0.175, 1);
+
   /// A colour or a small state change: a segment, a badge, a label.
   static const swap = Duration(milliseconds: 180);
 

@@ -28,7 +28,7 @@ void main() {
     );
   }
 
-  ArrivalRange? at(
+  RideTiming timing(
     ArrivalEstimate estimate,
     int reached, {
     double part = 0.5,
@@ -48,6 +48,22 @@ void main() {
       atStation: atStation,
     );
   }
+
+  ArrivalRange? at(
+    ArrivalEstimate estimate,
+    int reached, {
+    double part = 0.5,
+    bool atStation = false,
+    double accuracyM = 10,
+    DateTime? now,
+  }) => timing(
+    estimate,
+    reached,
+    part: part,
+    atStation: atStation,
+    accuracyM: accuracyM,
+    now: now,
+  ).arrival;
 
   test('it counts down as the train moves, and is always a range', () {
     final estimate = ride('dadar', 'kalyan');
@@ -85,19 +101,63 @@ void main() {
     expect(at(estimate, 0, atStation: true), isNull);
   });
 
-  test('a held train loses its number, and gets it back when it moves', () {
+  test('A HELD TRAIN SAYS SO, and stops when it moves', () {
     final estimate = ride('dadar', 'thane');
     final i = estimate.chain.length - 3;
-    expect(at(estimate, i), isNotNull);
-    expect(
-      at(estimate, i, now: start.add(const Duration(minutes: 1))),
-      isNotNull,
+    DateTime after(int minutes) => start.add(Duration(minutes: minutes));
+    expect(timing(estimate, i).held, isFalse);
+    expect(timing(estimate, i, now: after(1)).held, isFalse);
+
+    final standing = timing(estimate, i, now: after(3));
+    expect(standing.held, isTrue);
+    expect(standing.nextMinutes, isNull, reason: 'nobody knows when it moves');
+    expect(timingWords(standing), matches(r'^Held up, then \d+ to \d+ min$'));
+
+    final moving = timing(estimate, i, part: 0.8, now: after(4));
+    expect(moving.held, isFalse);
+    expect(moving.nextMinutes, isNotNull);
+    expect(timingWords(moving), startsWith('about '));
+  });
+
+  test('held far from the stop is still said, with no number', () {
+    final estimate = ride('csmt', 'kalyan');
+    timing(estimate, 3);
+    final standing = timing(
+      estimate,
+      3,
+      now: start.add(const Duration(minutes: 3)),
     );
-    expect(at(estimate, i, now: start.add(const Duration(minutes: 3))), isNull);
-    expect(
-      at(estimate, i, part: 0.8, now: start.add(const Duration(minutes: 4))),
-      isNotNull,
-    );
+    expect(timingWords(standing), 'Held up');
+  });
+
+  test('WAITING ON A PLATFORM FOR A TRAIN IS NOT A HELD TRAIN', () {
+    final change = ride('ghatkopar', 'chembur');
+    final at = change.chain.indexWhere((s) => change.changes.contains(s.id));
+    for (final (estimate, i) in [
+      (ride('thakurli', 'kalyan'), 0),
+      (change, at),
+    ]) {
+      timing(estimate, i, atStation: true);
+      expect(
+        timing(
+          estimate,
+          i,
+          atStation: true,
+          now: start.add(const Duration(minutes: 20)),
+        ),
+        noTiming,
+      );
+    }
+  });
+
+  test('the next station has a time even when the stop is too far away', () {
+    final estimate = ride('csmt', 'kalyan');
+    final early = timing(estimate, 3, part: 0.1);
+    final late = timing(estimate, 3, part: 0.9);
+    expect(early.arrival, isNull);
+    expect(early.nextMinutes, greaterThanOrEqualTo(late.nextMinutes!));
+    expect(late.nextMinutes, 1);
+    expect(timingWords(early), isNull);
   });
 
   test('a fix that could be anywhere is not used', () {
@@ -148,10 +208,12 @@ void main() {
     expect(
       read({
         'arrival': [8, 13],
-      }).range,
-      (from: 8, to: 13),
+        'nextMinutes': 3,
+        'held': true,
+      }).timing,
+      (arrival: (from: 8, to: 13), nextMinutes: 3, held: true),
     );
-    expect(read({'arrival': <int>[]}).range, isNull);
+    expect(read({'arrival': <int>[]}).timing, noTiming);
     expect(arrivalWords((from: 8, to: 13)), 'about 8 to 13 min');
   });
 }

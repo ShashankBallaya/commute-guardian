@@ -45,6 +45,8 @@ void main() {
     const allowed = {
       'lib/services/ride_service_client.dart',
       'lib/foreground/geofence_task_handler.dart',
+      // The service side of the practice ride's locked-phone test.
+      'lib/foreground/practice_task_handler.dart',
       'lib/services/geofence_chain_service.dart',
       'lib/services/permissions_gateway.dart',
     };

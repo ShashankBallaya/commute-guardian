@@ -145,6 +145,39 @@ class $JourneyRecordsTable extends JourneyRecords
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _alarmsRungMeta = const VerificationMeta(
+    'alarmsRung',
+  );
+  @override
+  late final GeneratedColumn<int> alarmsRung = GeneratedColumn<int>(
+    'alarms_rung',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _alarmsAnsweredMeta = const VerificationMeta(
+    'alarmsAnswered',
+  );
+  @override
+  late final GeneratedColumn<int> alarmsAnswered = GeneratedColumn<int>(
+    'alarms_answered',
+    aliasedName,
+    true,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _wokenAtNameMeta = const VerificationMeta(
+    'wokenAtName',
+  );
+  @override
+  late final GeneratedColumn<String> wokenAtName = GeneratedColumn<String>(
+    'woken_at_name',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -159,6 +192,9 @@ class $JourneyRecordsTable extends JourneyRecords
     batteryStartPct,
     batteryEndPct,
     viaLabel,
+    alarmsRung,
+    alarmsAnswered,
+    wokenAtName,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -275,6 +311,30 @@ class $JourneyRecordsTable extends JourneyRecords
         viaLabel.isAcceptableOrUnknown(data['via_label']!, _viaLabelMeta),
       );
     }
+    if (data.containsKey('alarms_rung')) {
+      context.handle(
+        _alarmsRungMeta,
+        alarmsRung.isAcceptableOrUnknown(data['alarms_rung']!, _alarmsRungMeta),
+      );
+    }
+    if (data.containsKey('alarms_answered')) {
+      context.handle(
+        _alarmsAnsweredMeta,
+        alarmsAnswered.isAcceptableOrUnknown(
+          data['alarms_answered']!,
+          _alarmsAnsweredMeta,
+        ),
+      );
+    }
+    if (data.containsKey('woken_at_name')) {
+      context.handle(
+        _wokenAtNameMeta,
+        wokenAtName.isAcceptableOrUnknown(
+          data['woken_at_name']!,
+          _wokenAtNameMeta,
+        ),
+      );
+    }
     return context;
   }
 
@@ -332,6 +392,18 @@ class $JourneyRecordsTable extends JourneyRecords
         DriftSqlType.string,
         data['${effectivePrefix}via_label'],
       ),
+      alarmsRung: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}alarms_rung'],
+      ),
+      alarmsAnswered: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}alarms_answered'],
+      ),
+      wokenAtName: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}woken_at_name'],
+      ),
     );
   }
 
@@ -387,6 +459,18 @@ class JourneyRecord extends DataClass implements Insertable<JourneyRecord> {
   /// under it. Storing the chain ids instead would make every old row depend
   /// on a station table that Dadar has already been split in once.
   final String? viaLabel;
+
+  /// DID THE ALARM DO ITS JOB. How many stations it rang for, how many the
+  /// rider answered, and the station the train had last passed at the latest
+  /// answer. A ride with a change of trains has two alarms, so these are counts.
+  ///
+  /// NULL on rows written before schema 5, which is not the same as zero: those
+  /// rides had alarms and nobody wrote down what happened. This was only ever
+  /// sent as anonymous counts, so no phone could say whether its own alarm had
+  /// ever worked.
+  final int? alarmsRung;
+  final int? alarmsAnswered;
+  final String? wokenAtName;
   const JourneyRecord({
     required this.id,
     required this.originId,
@@ -400,6 +484,9 @@ class JourneyRecord extends DataClass implements Insertable<JourneyRecord> {
     this.batteryStartPct,
     this.batteryEndPct,
     this.viaLabel,
+    this.alarmsRung,
+    this.alarmsAnswered,
+    this.wokenAtName,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -421,6 +508,15 @@ class JourneyRecord extends DataClass implements Insertable<JourneyRecord> {
     }
     if (!nullToAbsent || viaLabel != null) {
       map['via_label'] = Variable<String>(viaLabel);
+    }
+    if (!nullToAbsent || alarmsRung != null) {
+      map['alarms_rung'] = Variable<int>(alarmsRung);
+    }
+    if (!nullToAbsent || alarmsAnswered != null) {
+      map['alarms_answered'] = Variable<int>(alarmsAnswered);
+    }
+    if (!nullToAbsent || wokenAtName != null) {
+      map['woken_at_name'] = Variable<String>(wokenAtName);
     }
     return map;
   }
@@ -445,6 +541,15 @@ class JourneyRecord extends DataClass implements Insertable<JourneyRecord> {
       viaLabel: viaLabel == null && nullToAbsent
           ? const Value.absent()
           : Value(viaLabel),
+      alarmsRung: alarmsRung == null && nullToAbsent
+          ? const Value.absent()
+          : Value(alarmsRung),
+      alarmsAnswered: alarmsAnswered == null && nullToAbsent
+          ? const Value.absent()
+          : Value(alarmsAnswered),
+      wokenAtName: wokenAtName == null && nullToAbsent
+          ? const Value.absent()
+          : Value(wokenAtName),
     );
   }
 
@@ -466,6 +571,9 @@ class JourneyRecord extends DataClass implements Insertable<JourneyRecord> {
       batteryStartPct: serializer.fromJson<int?>(json['batteryStartPct']),
       batteryEndPct: serializer.fromJson<int?>(json['batteryEndPct']),
       viaLabel: serializer.fromJson<String?>(json['viaLabel']),
+      alarmsRung: serializer.fromJson<int?>(json['alarmsRung']),
+      alarmsAnswered: serializer.fromJson<int?>(json['alarmsAnswered']),
+      wokenAtName: serializer.fromJson<String?>(json['wokenAtName']),
     );
   }
   @override
@@ -484,6 +592,9 @@ class JourneyRecord extends DataClass implements Insertable<JourneyRecord> {
       'batteryStartPct': serializer.toJson<int?>(batteryStartPct),
       'batteryEndPct': serializer.toJson<int?>(batteryEndPct),
       'viaLabel': serializer.toJson<String?>(viaLabel),
+      'alarmsRung': serializer.toJson<int?>(alarmsRung),
+      'alarmsAnswered': serializer.toJson<int?>(alarmsAnswered),
+      'wokenAtName': serializer.toJson<String?>(wokenAtName),
     };
   }
 
@@ -500,6 +611,9 @@ class JourneyRecord extends DataClass implements Insertable<JourneyRecord> {
     Value<int?> batteryStartPct = const Value.absent(),
     Value<int?> batteryEndPct = const Value.absent(),
     Value<String?> viaLabel = const Value.absent(),
+    Value<int?> alarmsRung = const Value.absent(),
+    Value<int?> alarmsAnswered = const Value.absent(),
+    Value<String?> wokenAtName = const Value.absent(),
   }) => JourneyRecord(
     id: id ?? this.id,
     originId: originId ?? this.originId,
@@ -517,6 +631,11 @@ class JourneyRecord extends DataClass implements Insertable<JourneyRecord> {
         ? batteryEndPct.value
         : this.batteryEndPct,
     viaLabel: viaLabel.present ? viaLabel.value : this.viaLabel,
+    alarmsRung: alarmsRung.present ? alarmsRung.value : this.alarmsRung,
+    alarmsAnswered: alarmsAnswered.present
+        ? alarmsAnswered.value
+        : this.alarmsAnswered,
+    wokenAtName: wokenAtName.present ? wokenAtName.value : this.wokenAtName,
   );
   JourneyRecord copyWithCompanion(JourneyRecordsCompanion data) {
     return JourneyRecord(
@@ -546,6 +665,15 @@ class JourneyRecord extends DataClass implements Insertable<JourneyRecord> {
           ? data.batteryEndPct.value
           : this.batteryEndPct,
       viaLabel: data.viaLabel.present ? data.viaLabel.value : this.viaLabel,
+      alarmsRung: data.alarmsRung.present
+          ? data.alarmsRung.value
+          : this.alarmsRung,
+      alarmsAnswered: data.alarmsAnswered.present
+          ? data.alarmsAnswered.value
+          : this.alarmsAnswered,
+      wokenAtName: data.wokenAtName.present
+          ? data.wokenAtName.value
+          : this.wokenAtName,
     );
   }
 
@@ -563,7 +691,10 @@ class JourneyRecord extends DataClass implements Insertable<JourneyRecord> {
           ..write('stationCount: $stationCount, ')
           ..write('batteryStartPct: $batteryStartPct, ')
           ..write('batteryEndPct: $batteryEndPct, ')
-          ..write('viaLabel: $viaLabel')
+          ..write('viaLabel: $viaLabel, ')
+          ..write('alarmsRung: $alarmsRung, ')
+          ..write('alarmsAnswered: $alarmsAnswered, ')
+          ..write('wokenAtName: $wokenAtName')
           ..write(')'))
         .toString();
   }
@@ -582,6 +713,9 @@ class JourneyRecord extends DataClass implements Insertable<JourneyRecord> {
     batteryStartPct,
     batteryEndPct,
     viaLabel,
+    alarmsRung,
+    alarmsAnswered,
+    wokenAtName,
   );
   @override
   bool operator ==(Object other) =>
@@ -598,7 +732,10 @@ class JourneyRecord extends DataClass implements Insertable<JourneyRecord> {
           other.stationCount == this.stationCount &&
           other.batteryStartPct == this.batteryStartPct &&
           other.batteryEndPct == this.batteryEndPct &&
-          other.viaLabel == this.viaLabel);
+          other.viaLabel == this.viaLabel &&
+          other.alarmsRung == this.alarmsRung &&
+          other.alarmsAnswered == this.alarmsAnswered &&
+          other.wokenAtName == this.wokenAtName);
 }
 
 class JourneyRecordsCompanion extends UpdateCompanion<JourneyRecord> {
@@ -614,6 +751,9 @@ class JourneyRecordsCompanion extends UpdateCompanion<JourneyRecord> {
   final Value<int?> batteryStartPct;
   final Value<int?> batteryEndPct;
   final Value<String?> viaLabel;
+  final Value<int?> alarmsRung;
+  final Value<int?> alarmsAnswered;
+  final Value<String?> wokenAtName;
   const JourneyRecordsCompanion({
     this.id = const Value.absent(),
     this.originId = const Value.absent(),
@@ -627,6 +767,9 @@ class JourneyRecordsCompanion extends UpdateCompanion<JourneyRecord> {
     this.batteryStartPct = const Value.absent(),
     this.batteryEndPct = const Value.absent(),
     this.viaLabel = const Value.absent(),
+    this.alarmsRung = const Value.absent(),
+    this.alarmsAnswered = const Value.absent(),
+    this.wokenAtName = const Value.absent(),
   });
   JourneyRecordsCompanion.insert({
     this.id = const Value.absent(),
@@ -641,6 +784,9 @@ class JourneyRecordsCompanion extends UpdateCompanion<JourneyRecord> {
     this.batteryStartPct = const Value.absent(),
     this.batteryEndPct = const Value.absent(),
     this.viaLabel = const Value.absent(),
+    this.alarmsRung = const Value.absent(),
+    this.alarmsAnswered = const Value.absent(),
+    this.wokenAtName = const Value.absent(),
   }) : originId = Value(originId),
        destinationId = Value(destinationId),
        originName = Value(originName),
@@ -662,6 +808,9 @@ class JourneyRecordsCompanion extends UpdateCompanion<JourneyRecord> {
     Expression<int>? batteryStartPct,
     Expression<int>? batteryEndPct,
     Expression<String>? viaLabel,
+    Expression<int>? alarmsRung,
+    Expression<int>? alarmsAnswered,
+    Expression<String>? wokenAtName,
   }) {
     return RawValuesInsertable({
       if (id != null) 'id': id,
@@ -676,6 +825,9 @@ class JourneyRecordsCompanion extends UpdateCompanion<JourneyRecord> {
       if (batteryStartPct != null) 'battery_start_pct': batteryStartPct,
       if (batteryEndPct != null) 'battery_end_pct': batteryEndPct,
       if (viaLabel != null) 'via_label': viaLabel,
+      if (alarmsRung != null) 'alarms_rung': alarmsRung,
+      if (alarmsAnswered != null) 'alarms_answered': alarmsAnswered,
+      if (wokenAtName != null) 'woken_at_name': wokenAtName,
     });
   }
 
@@ -692,6 +844,9 @@ class JourneyRecordsCompanion extends UpdateCompanion<JourneyRecord> {
     Value<int?>? batteryStartPct,
     Value<int?>? batteryEndPct,
     Value<String?>? viaLabel,
+    Value<int?>? alarmsRung,
+    Value<int?>? alarmsAnswered,
+    Value<String?>? wokenAtName,
   }) {
     return JourneyRecordsCompanion(
       id: id ?? this.id,
@@ -706,6 +861,9 @@ class JourneyRecordsCompanion extends UpdateCompanion<JourneyRecord> {
       batteryStartPct: batteryStartPct ?? this.batteryStartPct,
       batteryEndPct: batteryEndPct ?? this.batteryEndPct,
       viaLabel: viaLabel ?? this.viaLabel,
+      alarmsRung: alarmsRung ?? this.alarmsRung,
+      alarmsAnswered: alarmsAnswered ?? this.alarmsAnswered,
+      wokenAtName: wokenAtName ?? this.wokenAtName,
     );
   }
 
@@ -748,6 +906,15 @@ class JourneyRecordsCompanion extends UpdateCompanion<JourneyRecord> {
     if (viaLabel.present) {
       map['via_label'] = Variable<String>(viaLabel.value);
     }
+    if (alarmsRung.present) {
+      map['alarms_rung'] = Variable<int>(alarmsRung.value);
+    }
+    if (alarmsAnswered.present) {
+      map['alarms_answered'] = Variable<int>(alarmsAnswered.value);
+    }
+    if (wokenAtName.present) {
+      map['woken_at_name'] = Variable<String>(wokenAtName.value);
+    }
     return map;
   }
 
@@ -765,7 +932,10 @@ class JourneyRecordsCompanion extends UpdateCompanion<JourneyRecord> {
           ..write('stationCount: $stationCount, ')
           ..write('batteryStartPct: $batteryStartPct, ')
           ..write('batteryEndPct: $batteryEndPct, ')
-          ..write('viaLabel: $viaLabel')
+          ..write('viaLabel: $viaLabel, ')
+          ..write('alarmsRung: $alarmsRung, ')
+          ..write('alarmsAnswered: $alarmsAnswered, ')
+          ..write('wokenAtName: $wokenAtName')
           ..write(')'))
         .toString();
   }
@@ -934,7 +1104,7 @@ class $SavedRoutesTable extends SavedRoutes
 class SavedRoute extends DataClass implements Insertable<SavedRoute> {
   final int id;
 
-  /// What the rider calls it: "Home", "Work". Asked for at journey end, when
+  /// What the rider calls it: "Home", "Work", or their own word. Asked for at journey end, when
   /// the route has proven real.
   final String label;
   final String destinationStationId;
@@ -1376,6 +1546,9 @@ typedef $$JourneyRecordsTableCreateCompanionBuilder =
       Value<int?> batteryStartPct,
       Value<int?> batteryEndPct,
       Value<String?> viaLabel,
+      Value<int?> alarmsRung,
+      Value<int?> alarmsAnswered,
+      Value<String?> wokenAtName,
     });
 typedef $$JourneyRecordsTableUpdateCompanionBuilder =
     JourneyRecordsCompanion Function({
@@ -1391,6 +1564,9 @@ typedef $$JourneyRecordsTableUpdateCompanionBuilder =
       Value<int?> batteryStartPct,
       Value<int?> batteryEndPct,
       Value<String?> viaLabel,
+      Value<int?> alarmsRung,
+      Value<int?> alarmsAnswered,
+      Value<String?> wokenAtName,
     });
 
 class $$JourneyRecordsTableFilterComposer
@@ -1459,6 +1635,21 @@ class $$JourneyRecordsTableFilterComposer
 
   ColumnFilters<String> get viaLabel => $composableBuilder(
     column: $table.viaLabel,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get alarmsRung => $composableBuilder(
+    column: $table.alarmsRung,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get alarmsAnswered => $composableBuilder(
+    column: $table.alarmsAnswered,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get wokenAtName => $composableBuilder(
+    column: $table.wokenAtName,
     builder: (column) => ColumnFilters(column),
   );
 }
@@ -1531,6 +1722,21 @@ class $$JourneyRecordsTableOrderingComposer
     column: $table.viaLabel,
     builder: (column) => ColumnOrderings(column),
   );
+
+  ColumnOrderings<int> get alarmsRung => $composableBuilder(
+    column: $table.alarmsRung,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get alarmsAnswered => $composableBuilder(
+    column: $table.alarmsAnswered,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get wokenAtName => $composableBuilder(
+    column: $table.wokenAtName,
+    builder: (column) => ColumnOrderings(column),
+  );
 }
 
 class $$JourneyRecordsTableAnnotationComposer
@@ -1591,6 +1797,21 @@ class $$JourneyRecordsTableAnnotationComposer
 
   GeneratedColumn<String> get viaLabel =>
       $composableBuilder(column: $table.viaLabel, builder: (column) => column);
+
+  GeneratedColumn<int> get alarmsRung => $composableBuilder(
+    column: $table.alarmsRung,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<int> get alarmsAnswered => $composableBuilder(
+    column: $table.alarmsAnswered,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get wokenAtName => $composableBuilder(
+    column: $table.wokenAtName,
+    builder: (column) => column,
+  );
 }
 
 class $$JourneyRecordsTableTableManager
@@ -1638,6 +1859,9 @@ class $$JourneyRecordsTableTableManager
                 Value<int?> batteryStartPct = const Value.absent(),
                 Value<int?> batteryEndPct = const Value.absent(),
                 Value<String?> viaLabel = const Value.absent(),
+                Value<int?> alarmsRung = const Value.absent(),
+                Value<int?> alarmsAnswered = const Value.absent(),
+                Value<String?> wokenAtName = const Value.absent(),
               }) => JourneyRecordsCompanion(
                 id: id,
                 originId: originId,
@@ -1651,6 +1875,9 @@ class $$JourneyRecordsTableTableManager
                 batteryStartPct: batteryStartPct,
                 batteryEndPct: batteryEndPct,
                 viaLabel: viaLabel,
+                alarmsRung: alarmsRung,
+                alarmsAnswered: alarmsAnswered,
+                wokenAtName: wokenAtName,
               ),
           createCompanionCallback:
               ({
@@ -1666,6 +1893,9 @@ class $$JourneyRecordsTableTableManager
                 Value<int?> batteryStartPct = const Value.absent(),
                 Value<int?> batteryEndPct = const Value.absent(),
                 Value<String?> viaLabel = const Value.absent(),
+                Value<int?> alarmsRung = const Value.absent(),
+                Value<int?> alarmsAnswered = const Value.absent(),
+                Value<String?> wokenAtName = const Value.absent(),
               }) => JourneyRecordsCompanion.insert(
                 id: id,
                 originId: originId,
@@ -1679,6 +1909,9 @@ class $$JourneyRecordsTableTableManager
                 batteryStartPct: batteryStartPct,
                 batteryEndPct: batteryEndPct,
                 viaLabel: viaLabel,
+                alarmsRung: alarmsRung,
+                alarmsAnswered: alarmsAnswered,
+                wokenAtName: wokenAtName,
               ),
           withReferenceMapper: (p0) => p0
               .map((e) => (e.readTable(table), BaseReferences(db, table, e)))

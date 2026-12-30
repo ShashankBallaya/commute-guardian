@@ -34,6 +34,55 @@ Directory _pack(
 }
 
 void main() {
+  group('the wake lines find their recording by the sentence', () {
+    const wake = 'Wake up! Wake up. Your stop, Airoli, is next.';
+
+    test('the exact sentence finds it', () {
+      final clips = ClipLibrary.open(
+        _pack({'airoli__wake_up_stop': wake}, extension: 'm4a'),
+      )!;
+      expect(
+        clips.clipForSentence(wake)!.path,
+        endsWith('airoli__wake_up_stop.m4a'),
+      );
+    });
+
+    test('any other sentence finds nothing, so the phone speaks it', () {
+      final clips = ClipLibrary.open(_pack({'airoli__wake_up_stop': wake}))!;
+      expect(clips.clipForSentence('Good, you are awake.'), isNull);
+      expect(clips.clipForSentence('$wake '), isNull);
+    });
+
+    test('the pack in the app has the wake lines the engine speaks', () {
+      final clips = ClipLibrary.open(Directory('assets/clips/en-IN'))!;
+      for (final line in [WakeLine.checkIn, WakeLine.wakeUpStop]) {
+        expect(
+          clips.clipForSentence(line.render('Kalyan')),
+          isNotNull,
+          reason: line.name,
+        );
+      }
+    });
+
+    test('the service uses it, on Android only, ahead of the queue', () {
+      final code = File(
+        'lib/services/geofence_chain_service.dart',
+      ).readAsStringSync().replaceAll('\r\n', '\n');
+      final start = code.indexOf('void _speakWakeLine(String text) {');
+      expect(start, greaterThan(-1));
+      final body = code.substring(start, code.indexOf('\n  }\n', start));
+      expect(body, contains('Platform.isAndroid ? _clips?.clipForSentence('));
+      expect(body, contains('wake: true'));
+      expect(code, contains('}, urgent: wake)'));
+      // The answer must silence it.
+      final release = code.indexOf('Future<void> _releaseLadderAudio()');
+      expect(
+        code.substring(release, code.indexOf('\n  }\n', release)),
+        contains('recording.complete()'),
+      );
+    });
+  });
+
   group('a pack may be m4a or wav', () {
     // THE BUNDLED PACK IS M4A (32 kbps AAC, 9.5x smaller than the wav it was
     // cut from, which is the only reason 880 clips fit in an APK). WAV is

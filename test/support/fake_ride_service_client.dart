@@ -98,6 +98,24 @@ class FakeRideServiceClient implements RideServiceClient {
   @override
   Future<bool> isRunning() async => running;
 
+  /// Whether the phone lets the locked-phone test start.
+  bool practiceAllowed = true;
+
+  @override
+  Future<bool> startPractice() async {
+    commands.add('startPractice');
+    return practiceAllowed;
+  }
+
+  @override
+  void goPractice() => commands.add('goPractice');
+
+  @override
+  void holdPractice() => commands.add('holdPractice');
+
+  @override
+  Future<void> stopPractice() async => commands.add('stopPractice');
+
   /// What the volume probe answers. NULL BY DEFAULT, matching a platform that
   /// will not say, so no existing test starts seeing a volume warning it never
   /// asked about. A test that wants the warning sets a number.

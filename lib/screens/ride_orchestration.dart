@@ -32,7 +32,8 @@ import '../state/settings_providers.dart';
 import 'arrival_screen.dart';
 import 'destination_picker_screen.dart';
 import 'history_screen.dart';
-import 'oem_guidance_screen.dart';
+import 'open_oem_guidance.dart';
+import 'practice_ride_screen.dart';
 import 'onboarding_screen.dart' show permissionsGatewayProvider;
 import 'preparing_flow.dart';
 import 'settings_screen.dart';
@@ -606,6 +607,8 @@ mixin RideOrchestration<T extends ConsumerStatefulWidget> on ConsumerState<T> {
       case RideProgressed():
       case DestinationReached():
       case AlightingAt():
+      case MediaButtonPressed():
+      case PracticeReported():
         // liveRideProvider owns progress and arrival; Screen 5 opens off that
         // provider (see _watchForArrival) rather than off this stream, so a
         // host that was not mounted when the event passed still catches up.
@@ -739,8 +742,7 @@ mixin RideOrchestration<T extends ConsumerStatefulWidget> on ConsumerState<T> {
         pulseVibrate: pulseSettings.vibrateWithPulse,
         shareAnonymousUsage: pulseSettings.shareAnonymousUsage,
         announceEveryStation: pulseSettings.announceEveryStation,
-        // From the same awaited read. The picker only ever offers a language
-        // this device reported a voice for (TtsLanguageGateway), so what
+        // Checked against the phone's voices by [_settingsForRide], so what
         // arrives here is speakable.
         language: pulseSettings.language,
       ),
@@ -770,7 +772,12 @@ mixin RideOrchestration<T extends ConsumerStatefulWidget> on ConsumerState<T> {
   /// are the free product's, tuned for the worst realistic case.
   Future<AppSettings> _settingsForRide() async {
     try {
-      return await ref.read(appSettingsProvider.future);
+      final settings = await ref.read(appSettingsProvider.future);
+      return settings.copyWith(
+        language: await ref
+            .read(ttsLanguageGatewayProvider)
+            .speakable(settings.language),
+      );
     } catch (error) {
       onOrchestrationLog('Settings unreadable at ride start: $error');
       return const AppSettings(shareAnonymousUsage: false);
@@ -1103,6 +1110,12 @@ mixin RideOrchestration<T extends ConsumerStatefulWidget> on ConsumerState<T> {
                 : null,
             batteryStartPct: persisted.startBatteryPct,
             batteryEndPct: await _batteryPct(),
+            alarmsRung: persisted.alarmsRung,
+            alarmsAnswered: persisted.alarmsAnswered,
+            wokenAtName: switch (persisted.wokenAtId) {
+              final id? => stationName(id),
+              null => null,
+            },
           );
     } catch (error) {
       onOrchestrationLog('History record failed: $error');
@@ -1466,10 +1479,8 @@ mixin RideOrchestration<T extends ConsumerStatefulWidget> on ConsumerState<T> {
             },
             reachedIndex: live?.reachedIndex ?? -1,
             atStation: live?.atStation ?? false,
-            etaLine: switch (ref.watch(arrivalProvider)) {
-              final range? => arrivalWords(range),
-              null => null,
-            },
+            etaLine: timingWords(ref.watch(arrivalProvider)),
+            nextMinutes: ref.watch(arrivalProvider).nextMinutes,
             wakeChoice: wakeChoice,
             crowdMode: settings.crowdMode,
             pulseIntervalSeconds: settings.pulseIntervalSeconds,
@@ -1494,6 +1505,7 @@ mixin RideOrchestration<T extends ConsumerStatefulWidget> on ConsumerState<T> {
                           journey,
                           linesById,
                         ).elementAtOrNull(live?.reachedIndex ?? 0)?.lineId,
+                        stations: [for (final s in journey.chain) s.name],
                       ),
                     ),
                   )
@@ -1602,6 +1614,8 @@ mixin RideOrchestration<T extends ConsumerStatefulWidget> on ConsumerState<T> {
     final alreadySaved = await _isSaved(live.destinationId);
     if (!mounted) return;
 
+    // Filled in below, once a ringing alarm has been answered.
+    String? alarmLine;
     late final MaterialPageRoute<void> route;
     route = MaterialPageRoute(
       builder: (routeContext) => Consumer(
@@ -1641,6 +1655,7 @@ mixin RideOrchestration<T extends ConsumerStatefulWidget> on ConsumerState<T> {
                   const {},
             ),
             summaryLine: summary,
+            alarmLine: alarmLine,
             autoEndAt: alerts.windDownEndsAt,
             window: alerts.windDownWindow,
             // NO POP HERE, deliberately. Ending the ride clears
@@ -1674,7 +1689,16 @@ mixin RideOrchestration<T extends ConsumerStatefulWidget> on ConsumerState<T> {
       ),
     );
     await _untilAlarmAnswered();
+    final alarms = await service.readPersistedRide();
     if (!mounted || ref.read(liveRideProvider).valueOrNull == null) return;
+    alarmLine = alarmWords(
+      rung: alarms.alarmsRung,
+      answered: alarms.alarmsAnswered,
+      wokenAt: switch (alarms.wokenAtId) {
+        final id? => stationName(id),
+        null => null,
+      },
+    );
     await Navigator.of(context).push<void>(route);
   }
 
@@ -1827,7 +1851,11 @@ mixin RideOrchestration<T extends ConsumerStatefulWidget> on ConsumerState<T> {
         ? null
         : box.localToGlobal(Offset.zero) & box.size;
 
-    final problem = await const RideLogExport().share(origin: origin);
+    final device = await ref.read(oemGatewayProvider).describe();
+    final problem = await const RideLogExport().share(
+      origin: origin,
+      phone: '${device.label}${BuildInfo.versionLine}',
+    );
     if (problem == null) return;
     onOrchestrationLog('Ride log share: $problem');
     messenger.showSnackBar(SnackBar(content: Text(problem)));
@@ -1839,34 +1867,7 @@ mixin RideOrchestration<T extends ConsumerStatefulWidget> on ConsumerState<T> {
   /// AWAITED FOR THE ACKNOWLEDGEMENT ONLY. Nothing else on this route needs a
   /// result: the deep link either opened a screen or did not, and the guidance
   /// screen says which without help from here.
-  Future<void> openOemGuidance() async {
-    final guidance = ref.read(oemGuidanceProvider).valueOrNull;
-    if (guidance == null || !guidance.needsAttention) return;
-    final gateway = ref.read(oemGatewayProvider);
-    final database = ref.read(appDatabaseProvider);
-
-    await Navigator.of(context).push<void>(
-      MaterialPageRoute(
-        builder: (context) => Consumer(
-          builder: (context, ref, _) => OemGuidanceScreen(
-            guidance: guidance,
-            acknowledged:
-                ref.watch(oemGuidanceDoneProvider).valueOrNull ?? false,
-            onBack: () => Navigator.of(context).maybePop(),
-            onOpenSetting: gateway.openAutoStart,
-            onAcknowledge: () async {
-              await database.markOemGuidanceDone();
-              ref.invalidate(oemGuidanceDoneProvider);
-              // BACK TO SETTINGS, because the rider has finished. Leaving them
-              // on a screen whose only button has just gone inert is the same
-              // dead end the wake alert used to leave on a stood-down ladder.
-              if (context.mounted) await Navigator.of(context).maybePop();
-            },
-          ),
-        ),
-      ),
-    );
-  }
+  Future<void> openOemGuidance() => showOemGuidance(context, ref);
 
   /// Made on the first "Hear it now", and kept: it holds one small player.
   PulseOutput? _pulsePreview;
@@ -1881,7 +1882,7 @@ mixin RideOrchestration<T extends ConsumerStatefulWidget> on ConsumerState<T> {
                 const AppSettings();
             final languages =
                 ref.watch(availableLanguagesProvider).valueOrNull ??
-                {AppLanguage.english};
+                {AppLanguage.english, settings.language};
             final notifier = ref.read(appSettingsProvider.notifier);
 
             return SettingsScreen(
@@ -1948,12 +1949,27 @@ mixin RideOrchestration<T extends ConsumerStatefulWidget> on ConsumerState<T> {
               onVersionLongPress: debugDoor,
               onSendRideLog: () => sendRideLog(context),
               lineId: ref.watch(mostRiddenLineProvider).valueOrNull,
-              onPreviewPulse: () => unawaited(
-                (_pulsePreview ??= PulseOutput(
+              onPreviewPulse: () {
+                final pulse = _pulsePreview ??= PulseOutput(
                   log: (_) {},
                   interruptionFilter: SelfAudioInterruptionFilter(),
-                )).chime(),
-              ),
+                );
+                unawaited(pulse.chime());
+                // What the rider will get, so the buzz as well when it is on.
+                if (settings.vibrateWithPulse) unawaited(pulse.buzz());
+              },
+              // Not during a ride either: it needs the service a ride is using.
+              onPracticeRide: ref.watch(liveRideProvider).valueOrNull != null
+                  ? null
+                  : () => unawaited(
+                      Navigator.of(context).push<void>(
+                        MaterialPageRoute(
+                          builder: (context) => PracticeRideScreen(
+                            onDone: () => Navigator.of(context).pop(),
+                          ),
+                        ),
+                      ),
+                    ),
               alarmPlaying: ref.watch(alarmTrialProvider),
               // NOT DURING A RIDE. The trial moves the alarm volume and the
               // audio session, and a live ladder owns both.

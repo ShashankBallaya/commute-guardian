@@ -45,6 +45,7 @@ class TravelModeScreen extends StatelessWidget {
     required this.onCrowdMode,
     required this.onEndJourney,
     this.etaLine,
+    this.nextMinutes,
     this.onOpenSpeed,
     this.linesById = const {},
     this.corner,
@@ -120,6 +121,9 @@ class TravelModeScreen extends StatelessWidget {
   /// and the line is then absent rather than guessed at.
   final String? etaLine;
 
+  /// Minutes to the next station, shown on its own row. Null when not known.
+  final int? nextMinutes;
+
   List<Station> get _chain => journey.chain;
 
   /// Stations still ahead, destination included.
@@ -165,6 +169,7 @@ class TravelModeScreen extends StatelessWidget {
                   reachedIndex: reachedIndex,
                   atStation: atStation,
                   collapsedCount: _collapsedCount,
+                  nextMinutes: nextMinutes,
                 ),
               ),
               const SizedBox(height: 8),
@@ -177,7 +182,7 @@ class TravelModeScreen extends StatelessWidget {
                       MediaQuery.sizeOf(context).height *
                       (MediaQuery.textScalerOf(context).scale(1) > 1.5
                           ? (MediaQuery.sizeOf(context).height < 600
-                                ? 0.2
+                                ? 0.15
                                 : 0.32)
                           : 0.43),
                 ),
@@ -349,6 +354,7 @@ class _Chain extends StatelessWidget {
     required this.reachedIndex,
     required this.atStation,
     required this.collapsedCount,
+    required this.nextMinutes,
   });
 
   final List<RouteStop> stops;
@@ -356,6 +362,7 @@ class _Chain extends StatelessWidget {
   final int reachedIndex;
   final bool atStation;
   final int collapsedCount;
+  final int? nextMinutes;
 
   @override
   Widget build(BuildContext context) {
@@ -401,6 +408,11 @@ class _Chain extends StatelessWidget {
           stops[i].name,
           colorAt(i),
           isChange: stops[i].isChange,
+          // THE NEXT STATION ONLY. A time on every row would be a timetable,
+          // and this is not one. The last leg has the line at the top.
+          note: i == reachedIndex + 1 && nextMinutes != null
+              ? '$nextMinutes min'
+              : null,
         ),
     ];
     final arrived = reachedIndex >= last;
@@ -504,12 +516,19 @@ class _Chain extends StatelessWidget {
 enum _SpotKind { passed, here, ahead, destination }
 
 class _Spot {
-  const _Spot(this.kind, this.label, this.color, {this.isChange = false});
+  const _Spot(
+    this.kind,
+    this.label,
+    this.color, {
+    this.isChange = false,
+    this.note,
+  });
 
   final _SpotKind kind;
   final String label;
   final Color color;
   final bool isChange;
+  final String? note;
 }
 
 class _ChainRow extends StatelessWidget {
@@ -556,21 +575,36 @@ class _ChainRow extends StatelessWidget {
             ),
           Positioned.fill(
             left: _RowPainter.textX,
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: Text(
-                spot.label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: here ? 19.5 : TypeScale.stop,
-                  height: 1.15,
-                  fontWeight: here ? FontWeight.w700 : FontWeight.w600,
-                  color: spot.kind == _SpotKind.passed
-                      ? palette.textSoft
-                      : palette.text,
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    spot.label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: here ? 19.5 : TypeScale.stop,
+                      height: 1.15,
+                      fontWeight: here ? FontWeight.w700 : FontWeight.w600,
+                      color: spot.kind == _SpotKind.passed
+                          ? palette.textSoft
+                          : palette.text,
+                    ),
+                  ),
                 ),
-              ),
+                if (spot.note case final note?)
+                  Text(
+                    note,
+                    key: const Key('next_station_minutes'),
+                    semanticsLabel: 'in about $note',
+                    style: TextStyle(
+                      fontSize: TypeScale.label,
+                      height: 1.15,
+                      fontWeight: FontWeight.w600,
+                      color: palette.textSoft,
+                    ),
+                  ),
+              ],
             ),
           ),
         ],

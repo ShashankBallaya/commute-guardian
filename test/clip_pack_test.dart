@@ -24,8 +24,7 @@ void main() {
       .map((f) => f.uri.pathSegments.last)
       .toSet();
 
-  test('the pack is the one language the picker offers', () {
-    expect(AppLanguage.selectable, [AppLanguage.english]);
+  test('only English is bundled, and the rest speak as the phone', () {
     expect(BundledClips.bundled, [AppLanguage.english]);
     expect(manifest, isNotEmpty);
   });

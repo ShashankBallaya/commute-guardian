@@ -30,6 +30,7 @@ import 'player_completion.dart';
 import 'pocket_pulse.dart';
 import 'pulse_output.dart';
 import 'ride_health.dart';
+import 'ride_log_export.dart';
 import 'ride_progress.dart';
 import 'thermal_gateway.dart';
 import 'ride_timeout.dart';
@@ -62,6 +63,8 @@ class GeofenceChainService {
     this.onRawFix,
     this.onProgress,
     this.onWakeLadderLive,
+    this.onAlarmRang,
+    this.onAlarmAnswered,
     this.onWindDownLive,
     this.onAlightingAt,
     this.onAutoOff,
@@ -153,6 +156,15 @@ class GeofenceChainService {
   /// the wrong stop while the voice named the right one.
   final void Function(bool live, int rung, bool climbing, String? stationId)?
   onWakeLadderLive;
+
+  /// The alarm for a station began asking, and the rider answered it. For the
+  /// history row, so neither may ever decide anything about the ride.
+  ///
+  /// `passedStationId` is the last station the train had reached, null before
+  /// the first one.
+  final void Function(String stationId)? onAlarmRang;
+  final void Function(String stationId, String? passedStationId)?
+  onAlarmAnswered;
 
   /// Fires when the post-arrival auto-off countdown starts, stops, or has its
   /// deadline moved. The handler mirrors it into the notification's [End now]
@@ -524,6 +536,7 @@ class GeofenceChainService {
     _inRealCall = false;
     _wakeSuspension = WakeSuspension();
     _callWatch = AndroidCallWatch();
+    _callModeUnreadable = false;
     _locationRecovery = LocationRecovery();
     _announceEveryStation = announceEveryStation;
     _wakeOutput = WakeAlertOutput(
@@ -948,7 +961,10 @@ class GeofenceChainService {
   /// Queues a clip behind any clips already playing. A failed clip drops to
   /// the device TTS floor with the exact same sentence, so the rider loses
   /// the nicer voice, never the information.
-  void _enqueueClip(File clip, {required String floorText}) {
+  ///
+  /// [wake] is a line of the alarm: it goes ahead of what is waiting, and the
+  /// rider's answer cuts it off.
+  void _enqueueClip(File clip, {required String floorText, bool wake = false}) {
     _pendingClips++;
     unawaited(
       _audio.add(() async {
@@ -971,7 +987,7 @@ class GeofenceChainService {
           _selfInterruption.noteOwnAudioStarted(DateTime.now());
           await _session?.setActive(true);
           _log('CLIP ${clip.uri.pathSegments.last}');
-          await _playClipFile(clip);
+          await _playClipFile(clip, wake: wake);
         } catch (error) {
           _log('CLIP failed, using device TTS: $error');
           // _speakNow, NOT _speak. This code is already running INSIDE a queue
@@ -988,7 +1004,7 @@ class GeofenceChainService {
         // The pump catches what escapes, so one bad clip drops to the floor
         // instead of silencing every clip queued behind it for the rest of
         // the ride.
-      }),
+      }, urgent: wake),
     );
   }
 
@@ -1004,9 +1020,10 @@ class GeofenceChainService {
   /// the old code read a missing COMPLETION EVENT as a failed CLIP. The rider
   /// heard every one of those announcements twice. A missing event is not a
   /// missing announcement, so the wait now ends quietly and the queue moves on.
-  Future<void> _playClipFile(File clip) async {
+  Future<void> _playClipFile(File clip, {bool wake = false}) async {
     final player = ap.AudioPlayer();
     var started = false;
+    final cut = wake ? _wakeClipCut = Completer<void>() : null;
     try {
       await player.setAudioContext(_clipDuckContext);
       // completionOf, NEVER onPlayerComplete raw. See player_completion.dart
@@ -1026,7 +1043,7 @@ class GeofenceChainService {
       final budget = duration == null
           ? _clipCompletionCap
           : duration + const Duration(seconds: 2);
-      await completed.timeout(
+      await Future.any([completed, ?cut?.future]).timeout(
         budget < _clipCompletionCap ? budget : _clipCompletionCap,
         onTimeout: () {
           // Quietly. See the note above: the words were heard.
@@ -1046,9 +1063,14 @@ class GeofenceChainService {
       }
       rethrow;
     } finally {
+      if (cut != null && identical(_wakeClipCut, cut)) _wakeClipCut = null;
       unawaited(player.release());
     }
   }
+
+  /// Completed when the rider answers, which stops the wake recording that is
+  /// playing. Null when none is.
+  Completer<void>? _wakeClipCut;
 
   /// Ceiling on waiting for a clip to report that it finished. The longest
   /// template runs about 8 s, so this only ever bites when the platform has
@@ -1199,6 +1221,11 @@ class GeofenceChainService {
     // in place, or it walks straight into the reconfigure that just killed
     // this one.
     final waiter = _utteranceDone;
+    final recording = _wakeClipCut;
+    if (recording != null && !recording.isCompleted) {
+      _log('WAKE audio: ladder recording cut short.');
+      recording.complete();
+    }
     try {
       if (waiter != null) {
         // Stopping is also the right PRODUCT behaviour, not only the fix. The
@@ -1353,6 +1380,7 @@ class GeofenceChainService {
   }
 
   AndroidCallWatch _callWatch = AndroidCallWatch();
+  bool _callModeUnreadable = false;
 
   /// Asks Android whether it is ringing or in a call, and tells the wake
   /// engine when the answer changes. See [AndroidCallWatch].
@@ -1370,9 +1398,18 @@ class GeofenceChainService {
           mode == AndroidAudioHardwareMode.inCall ||
           mode == AndroidAudioHardwareMode.inCommunication;
     } catch (error) {
-      _log('Could not read the phone audio mode: $error');
+      // Once a ride: this is asked every five seconds.
+      if (!_callModeUnreadable) {
+        _log('Could not read the phone audio mode: $error');
+      }
+      _callModeUnreadable = true;
     }
     final now = DateTime.now();
+    // An unreadable mode is no call, for the reason [AndroidCallWatch] gives.
+    _handleWakeActions(
+      _wakeEscalation?.onPhoneMode(inCall: calling ?? false, now: now) ??
+          const [],
+    );
     final changed = _callWatch.onReading(calling, now);
     if (changed == null) return;
     _log(
@@ -1522,6 +1559,18 @@ class GeofenceChainService {
     // GPS blackout had hidden. It still cannot cut into a line already
     // speaking: two voices at once is the 13 Aug 2026 bug and costs more than
     // 10 s of lateness.
+    //
+    // THE RECORDING FIRST, since 30 Dec 2026. A phone whose voice engine is
+    // missing or broken played every station and stayed silent for "Wake up!".
+    //
+    // ANDROID ONLY. On an iPhone the live ladder holds the audio session
+    // exclusively, and that is what lets the earphone tap reach us. Playing a
+    // file sets the ducking session over it (see [duckingIosContext]).
+    final clip = Platform.isAndroid ? _clips?.clipForSentence(text) : null;
+    if (clip != null) {
+      _enqueueClip(clip, floorText: text, wake: true);
+      return;
+    }
     unawaited(_speak(text, urgent: true));
   }
 
@@ -1587,6 +1636,10 @@ class GeofenceChainService {
     _finishUtterance();
   }
 
+  /// How long the voice engine may take to accept a line. On Android it answers
+  /// at once and speaks later, so only a dead engine is this slow.
+  static const _voiceAnswers = Duration(seconds: 8);
+
   /// Queues one line and returns when THAT line has been spoken, not when the
   /// queue has emptied.
   ///
@@ -1600,6 +1653,12 @@ class GeofenceChainService {
   /// Speaks one line WITHOUT queueing it. Callers already inside a queue job
   /// use this; everyone else uses [_speak]. The caller owns the matching
   /// `_pendingSpeaks++`.
+  ///
+  /// THE CALL ITSELF IS BOUNDED, not only the wait for the words to end. When
+  /// a phone's voice engine is missing or broken, flutter_tts parks the call
+  /// and never answers it. The pre-warm is the first job of every ride, so on
+  /// such a phone that one silent space held the queue and no clip behind it
+  /// was ever heard, while the tracking went on (reported 30 Dec 2026).
   Future<void> _speakNow(String text) async {
     {
       try {
@@ -1632,7 +1691,7 @@ class GeofenceChainService {
         _spokenAt = DateTime.now();
         _utteranceTimedOut = false;
         if (Platform.isAndroid) {
-          await _tts.speak(text);
+          await _tts.speak(text).timeout(_voiceAnswers);
         } else {
           // NOT AWAITED ON iOS, and that is the fix rather than an oversight.
           // With awaitSpeakCompletion(true) this future resolves from the same
@@ -1731,12 +1790,16 @@ class GeofenceChainService {
     // silent-welcome failure this method's own guard test exists to stop,
     // pointed at the one sentence that must never be missed.
     return _audio.add(() async {
-      await _tts.setVolume(0);
-      // _speakNow, not _speak: this is already inside a job, so enqueueing a
-      // second one and awaiting it here would deadlock the queue.
-      _pendingSpeaks++;
-      await _speakNow(' ');
-      await _tts.setVolume(1);
+      try {
+        await _tts.setVolume(0).timeout(_voiceAnswers);
+        // _speakNow, not _speak: this is already inside a job, so enqueueing a
+        // second one and awaiting it here would deadlock the queue.
+        _pendingSpeaks++;
+        await _speakNow(' ');
+      } finally {
+        // Whatever happened. A voice left at zero is a silent ride.
+        await _tts.setVolume(1).timeout(_voiceAnswers);
+      }
       _log(
         'TTS pre-warm done in '
         '${DateTime.now().difference(startedAt).inMilliseconds}ms',
@@ -2062,7 +2125,18 @@ class GeofenceChainService {
     // counts as being woken. A tap when nothing is running is a tap. This
     // reads the mirrored flag, which now follows isAsking, so an ack given
     // while a call has the alarm on vibration counts like any other.
-    if (_wakeLadderLive) _wakeAnsweredThisRide = true;
+    if (_wakeLadderLive) {
+      _wakeAnsweredThisRide = true;
+      final target = _wakeEscalation?.targetStationId;
+      final chain = _journey?.chain ?? const <Station>[];
+      final reached = _rideProgress?.reachedIndex ?? -1;
+      if (target != null) {
+        onAlarmAnswered?.call(
+          target,
+          reached >= 0 && reached < chain.length ? chain[reached].id : null,
+        );
+      }
+    }
     _handleWakeActions(
       _wakeEscalation?.acknowledge(DateTime.now()) ?? const [],
     );
@@ -2135,7 +2209,11 @@ class GeofenceChainService {
       // Remembered for the whole ride: wake success is measured over the rides
       // where the alarm actually had to work, and a ride the rider slept
       // through cannot be told from one they stayed awake for without this.
-      if (live) _wakeArmedThisRide = true;
+      if (live) {
+        _wakeArmedThisRide = true;
+        final target = _wakeEscalation?.targetStationId;
+        if (target != null) onAlarmRang?.call(target);
+      }
       if (changedLive) {
         _log('WAKE ladder ${live ? 'live' : 'stood down'}.');
         if (!live) {
@@ -2378,8 +2456,11 @@ class GeofenceChainService {
       RegExp(r'[:.]'),
       '-',
     );
-    final file = File('${base.path}/geofence_log_$stamp.txt');
-    return file.create(recursive: true);
+    final file = await File(
+      '${base.path}/geofence_log_$stamp.txt',
+    ).create(recursive: true);
+    _guard('old logs', () => RideLogExport.pruneOldLogs(base));
+    return file;
   }
 
   Future<void> _onStatusChanged(
@@ -2637,7 +2718,25 @@ class GeofenceChainService {
     );
   }
 
+  /// When the ride's 5 second clock last ran.
+  DateTime? _lastTickAt;
+
+  /// THE ONLY PROOF THAT A PHONE FROZE US. Some makers pause an app in a pocket
+  /// and let it go again later: nothing is killed, so nothing else in the log
+  /// shows it, and the rider only knows that a station was never spoken.
+  void _notePause(DateTime now) {
+    final last = _lastTickAt;
+    _lastTickAt = now;
+    if (last == null) return;
+    final gap = now.difference(last);
+    if (gap > const Duration(seconds: 20)) {
+      _log('CLOCK the phone paused the ride for ${gap.inSeconds} s.');
+    }
+  }
+
   void onTick(DateTime now) {
+    _guard('clock', () => _notePause(now));
+
     _guard('thermal', () => _noteThermalState(now));
 
     _guard('location recovery', () {
@@ -2646,10 +2745,13 @@ class GeofenceChainService {
       }
     });
 
-    // A call that ends tells nobody without audio focus, so while one runs the
-    // phone is asked on every tick. See [AndroidCallWatch].
+    // A call that ends tells nobody without audio focus, and neither does one
+    // that was running before the alarm, so the phone is asked on every tick.
+    // See [AndroidCallWatch] and [WakeEscalation.onPhoneMode].
     _guard('call state', () {
-      if (_callWatch.wantsReading(now)) unawaited(_readCallMode());
+      if (Platform.isAndroid && _wakeEscalation != null) {
+        unawaited(_readCallMode());
+      }
     });
 
     _guard(

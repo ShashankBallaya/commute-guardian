@@ -8,6 +8,7 @@ import '../data/app_database.dart';
 import '../services/commit_announcer.dart';
 import '../services/journey_suggestion.dart';
 import '../state/journey_providers.dart';
+import '../state/readiness_providers.dart';
 import '../state/ride_providers.dart';
 import '../theme/palette.dart';
 import '../theme/type_scale.dart';
@@ -44,6 +45,7 @@ class HomeScreen extends ConsumerStatefulWidget {
     required this.onNew,
     this.onResumeRide,
     this.onDeclineRide,
+    this.onPhoneSteps,
     this.onHistory,
     this.onSettings,
     this.announcer,
@@ -74,6 +76,10 @@ class HomeScreen extends ConsumerStatefulWidget {
   /// old behaviour, forgetting the ride and nothing else, so this screen can
   /// still be pumped on its own without a database behind it.
   final VoidCallback? onDeclineRide;
+
+  /// The steps for a phone brand that stops apps in the background. Offered
+  /// beside a ride that was stopped, which is when a rider will do them.
+  final VoidCallback? onPhoneSteps;
 
   /// Screen 7 and Screen 6, from the header row.
   ///
@@ -172,6 +178,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final line = context.palette.line(window?.lineId);
     final media = MediaQuery.of(context);
     final resume = interrupted != null && widget.onResumeRide != null;
+    final phoneStopsApps =
+        ref.watch(oemGuidanceProvider).valueOrNull?.needsAttention ?? false;
 
     // HOW MUCH THE ROWS NEED, so the line above them can give up stations
     // rather than push a ride out of the thumb's reach. An estimate: where it
@@ -188,7 +196,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 : rowCount * 56 +
                       (saved.length < rowCount ? 30 : 0) +
                       (saved.isEmpty ? 0 : 48)) +
-        (resume ? 160 * text : 0) +
+        (resume ? (phoneStopsApps ? 210 : 160) * text : 0) +
         (suggestion == null ? 0 : 80 * text);
 
     return Scaffold(
@@ -254,6 +262,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                             interrupted.destinationId,
                           ),
                           onResume: widget.onResumeRide!,
+                          onPhoneSteps: phoneStopsApps
+                              ? widget.onPhoneSteps
+                              : null,
                           // Handed up when there is somebody to hand it to:
                           // declining also owes History a row, which a screen
                           // cannot write.
@@ -602,8 +613,10 @@ class _ResumeOffer extends StatelessWidget {
     required this.destinationName,
     required this.onResume,
     required this.onDecline,
+    this.onPhoneSteps,
   });
 
+  final VoidCallback? onPhoneSteps;
   final String destinationName;
   final VoidCallback onResume;
   final VoidCallback onDecline;
@@ -633,6 +646,12 @@ class _ResumeOffer extends StatelessWidget {
             label: 'No, I finished this ride',
             onTap: onDecline,
           ),
+          if (onPhoneSteps case final steps?)
+            QuietAction(
+              key: const Key('stopped_ride_steps'),
+              label: 'Stop this from happening again',
+              onTap: steps,
+            ),
         ],
       ),
     ),

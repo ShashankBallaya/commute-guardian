@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 
 import '../foreground/geofence_task_handler.dart';
+import '../foreground/practice_task_handler.dart';
 import '../models/app_settings.dart';
 import 'alarm_volume_answer.dart';
 import 'arrival_estimate.dart';
@@ -26,6 +27,19 @@ sealed class ServiceEvent {
 class ServiceLogged extends ServiceEvent {
   const ServiceLogged(this.message);
   final String message;
+}
+
+/// The rider pressed play/pause on their earphones while we owned the buttons.
+/// The service gets the same press on its own path; this is for a screen that
+/// has no ride behind it.
+class MediaButtonPressed extends ServiceEvent {
+  const MediaButtonPressed();
+}
+
+/// What the locked-phone test says about itself: see practice_task_handler.
+class PracticeReported extends ServiceEvent {
+  const PracticeReported(this.state);
+  final String state;
 }
 
 /// The wake ladder started or finished asking to be acknowledged.
@@ -123,11 +137,11 @@ class RideEndedByService extends ServiceEvent {
   const RideEndedByService();
 }
 
-/// The minutes left to the rider's stop changed. Null when there is nothing
-/// honest to say. See `arrival_estimate.dart`.
+/// The minutes left to the rider's stop or to the next station changed, or the
+/// train was held or let go. See `arrival_estimate.dart`.
 class ArrivalEstimated extends ServiceEvent {
-  const ArrivalEstimated(this.range);
-  final ArrivalRange? range;
+  const ArrivalEstimated(this.timing);
+  final RideTiming timing;
 }
 
 /// A GPS fix the service saw. Keeps the "You're near" chip live mid-ride.
@@ -184,7 +198,16 @@ class PersistedRide {
     this.windDownEndsAt,
     this.windDownWindow = WindDown.countdown,
     this.alightStationId,
+    this.alarmsRung = 0,
+    this.alarmsAnswered = 0,
+    this.wokenAtId,
   });
+
+  /// How many stations the alarm rang for on this ride, how many of those the
+  /// rider answered, and the last station passed at the latest answer.
+  final int alarmsRung;
+  final int alarmsAnswered;
+  final String? wokenAtId;
 
   /// When the ride started, or null if no ride is running. The history row is
   /// assembled from here rather than from widget state, so swiping the app out
@@ -303,10 +326,17 @@ List<ServiceEvent> parseServiceData(Object data) {
 
   if (data['arrival'] case final List<Object?> range) {
     events.add(
-      ArrivalEstimated(switch (range) {
-        [final num from, final num to] => (from: from.toInt(), to: to.toInt()),
-        _ => null,
-      }),
+      ArrivalEstimated((
+        arrival: switch (range) {
+          [final num from, final num to] => (
+            from: from.toInt(),
+            to: to.toInt(),
+          ),
+          _ => null,
+        },
+        nextMinutes: (data['nextMinutes'] as num?)?.toInt(),
+        held: data['held'] == true,
+      )),
     );
   }
 
@@ -320,6 +350,9 @@ List<ServiceEvent> parseServiceData(Object data) {
     );
   }
 
+  if (data['practice'] case final String state) {
+    events.add(PracticeReported(state));
+  }
   if (data['vibrate'] == true) {
     events.add(const VibrateCommanded());
   }
@@ -477,6 +510,7 @@ class RideServiceClient {
       // watching the road never sees it.
       final via = call.arguments is String ? call.arguments as String : '';
       FlutterForegroundTask.sendDataToTask('$wakeAckMediaPrefix$via');
+      _emit(const MediaButtonPressed());
       _emit(
         ServiceLogged(
           'Media button received${via.isEmpty ? '' : ' via $via'}, '
@@ -748,7 +782,55 @@ class RideServiceClient {
   // Lifecycle and the shared store
   // ---------------------------------------------------------------------
 
-  Future<bool> isRunning() => FlutterForegroundTask.isRunningService;
+  /// Whether a RIDE is running. A practice ride uses the same service, and it
+  /// must never be read as one.
+  Future<bool> isRunning() async =>
+      await FlutterForegroundTask.isRunningService && !await _practising();
+
+  Future<bool> _practising() async =>
+      await FlutterForegroundTask.getData<bool>(key: practiceRunningKey) ??
+      false;
+
+  /// Starts the service of the locked-phone test. False when the phone refuses
+  /// it, which on Android is what a missing location permission does.
+  Future<bool> startPractice() async {
+    if (await FlutterForegroundTask.isRunningService) {
+      // A ride is a ride. Only an old practice may be replaced.
+      if (!await _practising()) return false;
+      await FlutterForegroundTask.stopService();
+    }
+    await FlutterForegroundTask.saveData(key: practiceRunningKey, value: true);
+    try {
+      final result = await FlutterForegroundTask.startService(
+        serviceId: 1,
+        notificationTitle: 'Practice ride',
+        notificationText: 'Lock your phone and listen for a station.',
+        notificationIcon: const NotificationIcon(
+          metaDataName: 'com.ballshank.commute_guardian.TRAVEL_MODE_ICON',
+        ),
+        callback: practiceTaskStartCallback,
+      );
+      if (result is ServiceRequestSuccess) return true;
+    } catch (_) {
+      // Refused. Same answer as a failure result.
+    }
+    await FlutterForegroundTask.saveData(key: practiceRunningKey, value: false);
+    return false;
+  }
+
+  /// The phone was locked: the station is spoken [PracticeTaskHandler.wait]
+  /// from now, unless [holdPractice] comes first.
+  void goPractice() => FlutterForegroundTask.sendDataToTask(practiceGo);
+  void holdPractice() => FlutterForegroundTask.sendDataToTask(practiceHold);
+
+  /// Ends the practice service, and never a ride.
+  Future<void> stopPractice() async {
+    if (!await _practising()) return;
+    if (await FlutterForegroundTask.isRunningService) {
+      await FlutterForegroundTask.stopService();
+    }
+    await FlutterForegroundTask.saveData(key: practiceRunningKey, value: false);
+  }
 
   /// Everything the store knows about the running ride. Safe to call when no
   /// ride is running: the ids come back null.
@@ -799,7 +881,18 @@ class RideServiceClient {
     alightStationId: _stationFromStore(
       await FlutterForegroundTask.getData<String>(key: alightStationKey),
     ),
+    alarmsRung: await _countFromStore(alarmsRangKey),
+    alarmsAnswered: await _countFromStore(alarmsAnsweredKey),
+    wokenAtId: _stationFromStore(
+      await FlutterForegroundTask.getData<String>(key: wokenAtKey),
+    ),
   );
+
+  static Future<int> _countFromStore(String key) async =>
+      routeChainFromStore(
+        await FlutterForegroundTask.getData<String>(key: key),
+      )?.length ??
+      0;
 
   static DateTime? _dateFromMillis(int? millis) => millis == null || millis <= 0
       ? null
@@ -882,6 +975,8 @@ class RideServiceClient {
     // comes back down the other corridor.
     List<String>? routeChainIds,
   }) async {
+    // The service can hold one job. A ride never waits behind a practice.
+    await stopPractice();
     await FlutterForegroundTask.saveData(
       key: originIdKey,
       value: originStationId,
@@ -919,6 +1014,10 @@ class RideServiceClient {
     // construction now.
     await FlutterForegroundTask.saveData(key: reachedIndexKey, value: -1);
     await FlutterForegroundTask.saveData(key: atStationKey, value: false);
+    // And the last ride's alarms are not this one's.
+    for (final key in [alarmsRangKey, alarmsAnsweredKey, wokenAtKey]) {
+      await FlutterForegroundTask.saveData(key: key, value: '');
+    }
     // The history row's seed, stored beside the ride rather than held in a
     // widget, so a journey survives the app being swiped out of recents with
     // its record intact. -1 means "the platform would not say".

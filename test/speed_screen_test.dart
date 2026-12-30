@@ -1,4 +1,6 @@
 import 'package:commute_guardian/screens/speed_screen.dart';
+import 'package:commute_guardian/services/arrival_estimate.dart';
+import 'package:commute_guardian/state/ride_providers.dart';
 import 'package:commute_guardian/state/ride_speed.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -12,14 +14,23 @@ import 'package:flutter_test/flutter_test.dart';
 /// minus one; a screen that clamps it to zero tells a rider on a moving train
 /// that they are stopped.
 void main() {
-  Future<void> pump(WidgetTester tester, {RideSpeed? speed}) async {
+  Future<void> pump(
+    WidgetTester tester, {
+    RideSpeed? speed,
+    RideTiming timing = noTiming,
+    int reachedIndex = -1,
+  }) async {
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
           if (speed != null)
             rideSpeedProvider.overrideWith(() => _FakeSpeed(speed)),
+          arrivalProvider.overrideWith(() => _FakeTiming(timing)),
+          liveRideProvider.overrideWith(() => _FakeRide(reachedIndex)),
         ],
-        child: const MaterialApp(home: SpeedScreen()),
+        child: const MaterialApp(
+          home: SpeedScreen(stations: ['Dadar', 'Kurla', 'Thane']),
+        ),
       ),
     );
     await tester.pump();
@@ -30,6 +41,51 @@ void main() {
   // margin quietly shrinks by however long the earlier tests took, which is a
   // test that fails on a slow machine and passes on a fast one.
   DateTime now() => DateTime.now();
+
+  group('the next station', () {
+    Future<void> expectNext(
+      WidgetTester tester,
+      String? words, {
+      required int reached,
+      RideTiming timing = noTiming,
+    }) async {
+      await pump(tester, reachedIndex: reached, timing: timing);
+      await tester.pump();
+      final line = find.byKey(const Key('speed_next_station'));
+      expect(line, words == null ? findsNothing : findsOneWidget);
+      if (words != null) expect(tester.widget<Text>(line).data, words);
+    }
+
+    testWidgets('has its minutes', (tester) async {
+      await expectNext(
+        tester,
+        'Thane in about 3 min',
+        reached: 1,
+        timing: (arrival: null, nextMinutes: 3, held: false),
+      );
+    });
+
+    testWidgets('keeps its name with no minutes to give', (tester) async {
+      await expectNext(tester, 'Next: Thane', reached: 1);
+    });
+
+    testWidgets('a held train says so', (tester) async {
+      await expectNext(
+        tester,
+        'Held up. Next: Thane',
+        reached: 1,
+        timing: (arrival: null, nextMinutes: null, held: true),
+      );
+    });
+
+    testWidgets('is silent before the ride and after it', (tester) async {
+      await expectNext(tester, null, reached: -1);
+    });
+
+    testWidgets('and at the last stop', (tester) async {
+      await expectNext(tester, null, reached: 2);
+    });
+  });
 
   group('the three states', () {
     testWidgets('a reading is a whole number in km/h', (tester) async {
@@ -191,4 +247,23 @@ class _FakeSpeed extends RideSpeedNotifier {
 
   @override
   RideSpeed build() => _value;
+}
+
+class _FakeTiming extends ArrivalNotifier {
+  _FakeTiming(this._timing);
+  final RideTiming _timing;
+  @override
+  RideTiming build() => _timing;
+}
+
+class _FakeRide extends LiveRideNotifier {
+  _FakeRide(this._reached);
+  final int _reached;
+  @override
+  Future<LiveRide?> build() async => LiveRide(
+    originId: 'dadar',
+    destinationId: 'thane',
+    destinationReached: false,
+    reachedIndex: _reached,
+  );
 }

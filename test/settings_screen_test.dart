@@ -103,48 +103,39 @@ void main() {
     expect(find.text('The wake alarm always vibrates.'), findsOneWidget);
   });
 
-  testWidgets('HINDI AND MARATHI ARE SHOWN, AND CANNOT BE PICKED', (
+  testWidgets('HINDI AND MARATHI CAN BE PICKED on a phone that speaks them', (
     tester,
   ) async {
-    // LOCKED 19 Aug 2026 for the closed beta, and shown on purpose. The lock
-    // is about audio: only English has a clip pack bundled in the app, so a
-    // Hindi rider would hear the wake ladder in the device TTS voice the
-    // Sarvam work exists to replace. Hiding them would tell a Mumbai commuter
-    // the app was never built for them.
     final changes = await pumpSettings(
       tester,
-      languages: {AppLanguage.english, AppLanguage.hindi, AppLanguage.marathi},
+      languages: {...AppLanguage.values},
     );
     await scrollTo(tester, find.text('मराठी'));
+    expect(find.textContaining('This phone has no'), findsNothing);
 
-    expect(find.text('English'), findsOneWidget);
-    expect(find.text('हिंदी'), findsOneWidget);
-    expect(find.text('मराठी'), findsOneWidget);
-    expect(find.textContaining('coming soon'), findsOneWidget);
-
-    // THE PRESS MUST DO NOTHING. A locked control that still fires its
-    // callback is worse than an absent one: the rider believes they changed
-    // the voice and finds out on a train.
-    await tester.tap(find.text('मराठी'), warnIfMissed: false);
+    await tester.tap(find.text('मराठी'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('हिंदी'), warnIfMissed: false);
-    await tester.pumpAndSettle();
-    expect(changes, isEmpty);
+    expect(changes, hasLength(1));
   });
 
-  testWidgets('the lock does not depend on which voices the device has', (
+  testWidgets('A VOICE THE PHONE LACKS IS SHOWN, DEAD, AND EXPLAINED', (
     tester,
   ) async {
-    // The old rule offered whatever TtsLanguageGateway found, so a phone with
-    // no Hindi voice hid Hindi for a completely different reason. Both phones
-    // must now draw the same three segments, or the test above proves nothing
-    // about a real rider's phone.
-    await pumpSettings(tester);
-    await scrollTo(tester, find.text('Voice'));
+    // It would be a silent alarm. A press that did nothing with no reason
+    // beside it would leave the rider thinking they had changed the voice.
+    final changes = await pumpSettings(
+      tester,
+      languages: {AppLanguage.english, AppLanguage.hindi},
+    );
+    await scrollTo(tester, find.text('मराठी'));
+    expect(
+      find.textContaining('This phone has no मराठी voice'),
+      findsOneWidget,
+    );
 
-    expect(find.text('हिंदी'), findsOneWidget);
-    expect(find.text('मराठी'), findsOneWidget);
-    expect(find.textContaining('only speak English'), findsNothing);
+    await tester.tap(find.text('मराठी'), warnIfMissed: false);
+    await tester.pumpAndSettle();
+    expect(changes, isEmpty);
   });
 
   testWidgets('the readiness detail appears only when it is unmet', (

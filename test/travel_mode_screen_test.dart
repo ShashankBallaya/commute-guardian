@@ -39,6 +39,7 @@ void main() {
     bool atStation = false,
     WakeChoice choice = WakeChoice.oneStationBefore,
     String? etaLine,
+    int? nextMinutes,
     bool wakeEnabled = true,
     List<bool>? wakeTaps,
     bool crowdMode = false,
@@ -59,6 +60,7 @@ void main() {
           atStation: atStation,
           wakeChoice: choice,
           etaLine: etaLine,
+          nextMinutes: nextMinutes,
           onEndJourney: () => ends.add(1),
         ),
       ),
@@ -77,6 +79,19 @@ void main() {
     expect(find.text('$remaining'), findsOneWidget);
     expect(find.text('stations to go'), findsOneWidget);
     expect(find.text('Kalyan'), findsOneWidget);
+  });
+
+  testWidgets('only the next station carries a time', (tester) async {
+    await pump(tester, reachedIndex: 1, nextMinutes: 3);
+    final note = find.byKey(const Key('next_station_minutes'));
+    expect(note, findsOneWidget);
+    expect(
+      tester.getCenter(note).dy,
+      closeTo(tester.getCenter(find.text(journey.chain[2].name)).dy, 3),
+    );
+
+    await pump(tester, reachedIndex: 1);
+    expect(note, findsNothing);
   });
 
   testWidgets('one station left reads "station", not "stations"', (

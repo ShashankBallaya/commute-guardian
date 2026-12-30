@@ -50,7 +50,31 @@ class RideLogExport {
   /// sorts chronologically as text, and not by mtime: a log is appended to for
   /// the whole ride, so mtime says when a ride ENDED, and a ride that started
   /// first can end last.
-  static List<File> recentLogs(Directory dir) {
+  static List<File> recentLogs(Directory dir) =>
+      _newestFirst(dir).take(keep).toList();
+
+  /// How many logs stay on the phone. About half a megabyte each.
+  static const keepOnPhone = 30;
+
+  /// NOTHING FROM BEFORE THIS IS EVER TOUCHED. The logs already on the phones
+  /// when this shipped are the rides the engine is replayed against, and some
+  /// exist nowhere else.
+  static const _firstPrunable = 'geofence_log_2026-12-31';
+
+  /// Deletes the oldest logs past [keepOnPhone]. Called as a ride opens its own,
+  /// so that one always counts among the newest.
+  static void pruneOldLogs(Directory dir) {
+    for (final log in _newestFirst(dir).skip(keepOnPhone)) {
+      if (_basename(log.path).compareTo(_firstPrunable) < 0) continue;
+      try {
+        log.deleteSync();
+      } on FileSystemException {
+        // Tidying never costs a ride anything.
+      }
+    }
+  }
+
+  static List<File> _newestFirst(Directory dir) {
     if (!dir.existsSync()) return const [];
     final logs =
         dir
@@ -59,7 +83,7 @@ class RideLogExport {
             .where((f) => _logName.hasMatch(_basename(f.path)))
             .toList()
           ..sort((a, b) => _basename(b.path).compareTo(_basename(a.path)));
-    return logs.take(keep).toList();
+    return logs;
   }
 
   static final _logName = RegExp(r'^geofence_log_.+\.txt$');
@@ -75,7 +99,9 @@ class RideLogExport {
   ///
   /// [from] exists for the tests. path_provider has no answer in a widget test
   /// host, so the default would throw before reaching anything worth checking.
-  Future<String?> share({Rect? origin, Directory? from}) async {
+  /// [phone] names the phone and the build in the message itself, because the
+  /// first question about every report has been which phone it was.
+  Future<String?> share({Rect? origin, Directory? from, String? phone}) async {
     final logs = recentLogs(from ?? await logDirectory());
     if (logs.isEmpty) {
       return 'No ride logs yet. Take a ride first.';
@@ -89,9 +115,12 @@ class RideLogExport {
           // one. The sha is not in here because the log itself carries the
           // build in its first lines.
           subject: 'Commute Guardian ride log',
-          text: logs.length == 1
-              ? 'My last ride.'
-              : 'My last ${logs.length} rides.',
+          text: [
+            logs.length == 1
+                ? 'My last ride.'
+                : 'My last ${logs.length} rides.',
+            ?phone,
+          ].join('\n'),
           sharePositionOrigin: origin,
         ),
       );

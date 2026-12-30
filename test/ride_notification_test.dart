@@ -48,6 +48,18 @@ void main() {
     );
   });
 
+  test('a held train says so, and gives no number', () {
+    final words = rideNotification(
+      chain: chain,
+      reachedIndex: 1,
+      atStation: false,
+      language: AppLanguage.english,
+      arrival: (from: 8, to: 13),
+      held: true,
+    );
+    expect(words.text, 'Next: Dombivli. Held up');
+  });
+
   test('while the alarm rings it names the station to get off at', () {
     // On a ride with a change that is NOT the last station of the chain.
     expect(wakeNotification(chain, 'dombivli', AppLanguage.english), (

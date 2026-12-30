@@ -55,6 +55,13 @@ class OemDevice {
   final String brand;
   final String model;
   final int? sdkInt;
+
+  /// "Xiaomi Redmi Note 7, Android API 29. ", or empty when the phone will not
+  /// say. For a ride log, never for a rider's screen.
+  String get label => model.isEmpty
+      ? ''
+      : '${brand.isEmpty ? manufacturer : brand} $model'
+            '${sdkInt == null ? '' : ', Android API $sdkInt'}. ';
 }
 
 /// The skins that keep a second list, grouped by the steps they need.

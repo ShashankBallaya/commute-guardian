@@ -300,19 +300,34 @@ class _PreparingFlowState extends ConsumerState<PreparingFlow>
   /// announcements. [CommitAnnouncer.speak] is bounded, so a silent engine
   /// delays a ride by a second, never forever.
   Future<void> _runCommitWindow() async {
-    final language = ref.read(appSettingsProvider).valueOrNull?.language;
-    final copy = SpokenCopy(language ?? AppLanguage.english);
+    final chosen =
+        ref.read(appSettingsProvider).valueOrNull?.language ??
+        AppLanguage.english;
+    final voices = ref.read(ttsLanguageGatewayProvider);
     final announcer = widget.announcer ?? CommitAnnouncer();
 
-    final spoken = announcer.speak(
-      copy.startingRoute(
+    final stations = ref
+        .read(stationRepositoryProvider)
+        .valueOrNull
+        ?.stationsById
+        .values;
+    // The name in the script the voice reads, not in the screen's.
+    String said(String name, AppLanguage language) =>
+        stations?.where((s) => s.name == name).firstOrNull?.nameIn(language) ??
+        name;
+
+    Future<bool> speak(AppLanguage language) => announcer.speak(
+      SpokenCopy(language).startingRoute(
         // The origin is known by now: this stage is only reachable through a
         // landed fix. The fallback is defensive and never spoken in practice.
-        origin: _originName ?? '',
-        destination: widget.destinationName,
+        origin: said(_originName ?? '', language),
+        destination: said(widget.destinationName, language),
       ),
-      language: language ?? AppLanguage.english,
+      language: language,
     );
+    final spoken = chosen == AppLanguage.english
+        ? speak(chosen)
+        : voices.speakable(chosen).then(speak);
 
     // THE RING IS THE PICTURE. THE TIMER IS THE CLOCK, and they are separate
     // on purpose. Flutter MUTES TICKERS when the app stops producing frames,

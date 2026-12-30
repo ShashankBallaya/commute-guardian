@@ -90,8 +90,15 @@ void main() {
     );
   });
 
+  test('ANDROID DOES NOT WAIT FOR EVER ON A DEAD VOICE ENGINE', () {
+    // flutter_tts parks the call when the phone's engine is missing or broken.
+    // The pre-warm is the first job of the ride, so an unbounded wait here
+    // silenced every clip behind it while the tracking went on.
+    expect(speakNow, contains('_tts.speak(text).timeout('));
+  });
+
   test('iOS does NOT await the plugin future, because that is what hangs', () {
-    // The Android arm keeps `await _tts.speak(text)`: under QUEUE_ADD it
+    // The Android arm awaits `_tts.speak(text)`: under QUEUE_ADD it
     // returns at once and the 30 Jul 2026 duck fix depends on that shape.
     // The iOS arm must not await, or the timeout below it is unreachable.
     final branch = speakNow.indexOf('if (Platform.isAndroid)');

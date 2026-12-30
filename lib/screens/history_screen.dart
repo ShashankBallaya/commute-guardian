@@ -241,5 +241,23 @@ String metaLine(JourneyRecord ride) {
 
 /// Whether the ride got there. Kept as its own function because it is the only
 /// field on this screen that judges the app rather than describing the ride.
-String outcomeLabel(JourneyRecord ride) =>
-    ride.reachedDestination ? 'reached' : 'ended early';
+String outcomeLabel(JourneyRecord ride) {
+  final alarm = alarmWords(
+    rung: ride.alarmsRung,
+    answered: ride.alarmsAnswered,
+    wokenAt: ride.wokenAtName,
+  );
+  return [
+    ride.reachedDestination ? 'reached' : 'ended early',
+    if (alarm != null) alarm[0].toLowerCase() + alarm.substring(1),
+  ].join(' • ');
+}
+
+/// What the alarm did on a ride, or null when it never rang or nobody wrote it
+/// down. An alarm nobody answered is said plainly: it is the one thing a rider,
+/// or we, would want to know about.
+String? alarmWords({int? rung, int? answered, String? wokenAt}) {
+  if (rung == null || rung == 0) return null;
+  if ((answered ?? 0) < rung) return 'Alarm not answered';
+  return wokenAt == null ? 'Alarm answered' : 'Woken at $wokenAt';
+}

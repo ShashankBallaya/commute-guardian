@@ -6,8 +6,7 @@ import 'package:drift/drift.dart' show OpeningDetails, QueryExecutor;
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-/// Schema 3 to schema 4, the migration that adds the route's identity to a
-/// history row.
+/// Schema 3 to now: the route's identity (4) and what the alarm did (5).
 ///
 /// WHY THIS IS A FILE AND NOT AN IN-MEMORY DATABASE. A migration can only be
 /// tested against a database that already exists at the OLD version, and
@@ -94,7 +93,17 @@ void main() {
       final columns = await db
           .customSelect('PRAGMA table_info(journey_records)')
           .get();
-      expect(columns.map((row) => row.data['name']), contains('via_label'));
+      expect(
+        columns.map((row) => row.data['name']),
+        containsAll([
+          'via_label',
+          'alarms_rung',
+          'alarms_answered',
+          'woken_at_name',
+        ]),
+      );
+      // Not zero: that ride had an alarm and nobody wrote down what it did.
+      expect(rides.single.alarmsRung, isNull);
     },
   );
 

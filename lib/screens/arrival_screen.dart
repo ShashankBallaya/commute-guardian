@@ -43,6 +43,7 @@ class ArrivalScreen extends StatefulWidget {
     required this.destinationName,
     required this.summaryLine,
     required this.onEndNow,
+    this.alarmLine,
     this.autoEndAt,
     this.lineId,
     this.window = const Duration(seconds: 60),
@@ -72,6 +73,9 @@ class ArrivalScreen extends StatefulWidget {
   /// the pieces come from the ride record, not from this screen.
   final String summaryLine;
 
+  /// "Woken at Kalwa", under the summary. Null when the alarm never rang.
+  final String? alarmLine;
+
   /// When Travel Mode ends by itself, or null when nothing is counting.
   ///
   /// NULL IS THE FIRST STATE AND THE LONGER ONE. See the class comment.
@@ -89,7 +93,7 @@ class ArrivalScreen extends StatefulWidget {
   /// nothing to extend, and the button is simply absent rather than disabled.
   final VoidCallback? onExtend;
 
-  /// The rider named this route "Home" or "Work". Null hides the save card,
+  /// The rider named this route: Home, Work or their own word. Null hides the save card,
   /// which is what a route already saved should do.
   final ValueChanged<String>? onSaveRoute;
 
@@ -248,40 +252,41 @@ class _ArrivalScreenState extends State<ArrivalScreen> {
                         ),
                         const SizedBox(height: 24),
                         const Spacer(flex: 3),
+                        // One place, three states: asking, confirmed, gone. The height
+                        // closes up with the words, so the screen settles rather than
+                        // jumps. It scrolls with the words, so the keyboard for a typed
+                        // name can never push End now off the screen.
+                        SettleSize(
+                          alignment: Alignment.bottomCenter,
+                          child: Swap(
+                            alignment: Alignment.bottomCenter,
+                            child: savedAs != null
+                                ? _SavedConfirmation(
+                                    key: const ValueKey('saved'),
+                                    label: savedAs,
+                                    color: color,
+                                  )
+                                : showSave
+                                ? _SaveRoute(
+                                    key: const ValueKey('ask'),
+                                    color: color,
+                                    onSave: (label) {
+                                      setState(() => _savedAs = label);
+                                      widget.onSaveRoute!(label);
+                                    },
+                                    onDismiss: () {
+                                      setState(() => _saveDismissed = true);
+                                      widget.onDismissSave?.call();
+                                    },
+                                  )
+                                : const SizedBox(
+                                    key: ValueKey('gone'),
+                                    width: double.infinity,
+                                  ),
+                          ),
+                        ),
                       ],
                     ),
-                  ),
-                ),
-                // One place, three states: asking, confirmed, gone. The height
-                // closes up with the words, so the screen settles rather than
-                // jumps.
-                SettleSize(
-                  alignment: Alignment.bottomCenter,
-                  child: Swap(
-                    alignment: Alignment.bottomCenter,
-                    child: savedAs != null
-                        ? _SavedConfirmation(
-                            key: const ValueKey('saved'),
-                            label: savedAs,
-                            color: color,
-                          )
-                        : showSave
-                        ? _SaveRoute(
-                            key: const ValueKey('ask'),
-                            color: color,
-                            onSave: (label) {
-                              setState(() => _savedAs = label);
-                              widget.onSaveRoute!(label);
-                            },
-                            onDismiss: () {
-                              setState(() => _saveDismissed = true);
-                              widget.onDismissSave?.call();
-                            },
-                          )
-                        : const SizedBox(
-                            key: ValueKey('gone'),
-                            width: double.infinity,
-                          ),
                   ),
                 ),
                 if (remaining != null)
@@ -313,9 +318,10 @@ class _ArrivalScreenState extends State<ArrivalScreen> {
   /// How long and how many on one line, from where to where on the next.
   String get _summary {
     final at = widget.summaryLine.lastIndexOf(' • ');
-    return at < 0
+    final ride = at < 0
         ? widget.summaryLine
         : widget.summaryLine.replaceRange(at, at + 3, '\n');
+    return [ride, ?widget.alarmLine].join('\n');
   }
 }
 
@@ -441,7 +447,7 @@ class _BarPainter extends CustomPainter {
       old.share != share || old.color != color || old.track != track;
 }
 
-class _SaveRoute extends StatelessWidget {
+class _SaveRoute extends StatefulWidget {
   const _SaveRoute({
     super.key,
     required this.color,
@@ -454,18 +460,85 @@ class _SaveRoute extends StatelessWidget {
   final VoidCallback onDismiss;
 
   @override
+  State<_SaveRoute> createState() => _SaveRouteState();
+}
+
+class _SaveRouteState extends State<_SaveRoute> {
+  /// The rider is typing a name of their own.
+  bool _naming = false;
+  final _name = TextEditingController();
+
+  @override
+  void dispose() {
+    _name.dispose();
+    super.dispose();
+  }
+
+  void _saveOwn() {
+    final name = _name.text.trim().replaceAll(RegExp(r'\s+'), ' ');
+    if (name.isNotEmpty) widget.onSave(name);
+  }
+
+  Widget _choice(String label, {String? id, VoidCallback? onTap}) => AppButton(
+    key: Key('save_route_${id ?? label.toLowerCase()}'),
+    label: label,
+    tone: ButtonTone.tint,
+    line: widget.color,
+    height: 50,
+    onTap: onTap ?? () => widget.onSave(label),
+  );
+
+  Widget _ownName(Palette palette) {
+    const style = TextStyle(
+      fontSize: TypeScale.row,
+      fontWeight: FontWeight.w600,
+    );
+    final rule = UnderlineInputBorder(
+      borderSide: BorderSide(color: palette.text, width: 1.5),
+    );
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: [
+        Expanded(
+          child: TextField(
+            key: const Key('save_route_name'),
+            controller: _name,
+            autofocus: true,
+            // As long as fits beside a station on Home.
+            maxLength: 16,
+            textCapitalization: TextCapitalization.words,
+            textInputAction: TextInputAction.done,
+            onSubmitted: (_) => _saveOwn(),
+            cursorColor: palette.text,
+            style: style.copyWith(color: palette.text),
+            decoration: InputDecoration(
+              hintText: 'College, Gym, Mum',
+              hintStyle: style.copyWith(color: palette.textFaint),
+              counterText: '',
+              filled: false,
+              border: rule,
+              enabledBorder: rule,
+              focusedBorder: rule,
+              isDense: true,
+              contentPadding: const EdgeInsets.symmetric(vertical: 10),
+            ),
+          ),
+        ),
+        const SizedBox(width: 12),
+        SmallButton(
+          key: const Key('save_route_own'),
+          label: 'Save',
+          line: widget.color,
+          onTap: _saveOwn,
+        ),
+      ],
+    );
+  }
+
+  @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    Widget choice(String name) => Expanded(
-      child: AppButton(
-        key: Key('save_route_${name.toLowerCase()}'),
-        label: name,
-        tone: ButtonTone.tint,
-        line: color,
-        height: 50,
-        onTap: () => onSave(name),
-      ),
-    );
+    final stacked = MediaQuery.textScalerOf(context).scale(1) > 1.6;
     return Container(
       decoration: BoxDecoration(
         border: Border(top: BorderSide(color: palette.hairline)),
@@ -492,17 +565,33 @@ class _SaveRoute extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 12),
-          Row(
-            children: [
-              choice('Home'),
-              const SizedBox(width: 12),
-              choice('Work'),
-            ],
-          ),
+          if (_naming)
+            _ownName(palette)
+          else
+            Flex(
+              // Three across cut the words in half at the largest text sizes.
+              direction: stacked ? Axis.vertical : Axis.horizontal,
+              crossAxisAlignment: stacked
+                  ? CrossAxisAlignment.stretch
+                  : CrossAxisAlignment.center,
+              spacing: 10,
+              children: [
+                for (final choice in [
+                  _choice('Home'),
+                  _choice('Work'),
+                  _choice(
+                    'Other',
+                    id: 'other',
+                    onTap: () => setState(() => _naming = true),
+                  ),
+                ])
+                  stacked ? choice : Expanded(child: choice),
+              ],
+            ),
           QuietAction(
             key: const Key('save_route_not_now'),
             label: 'Not now',
-            onTap: onDismiss,
+            onTap: widget.onDismiss,
           ),
         ],
       ),

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -6,7 +7,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../services/permissions_gateway.dart';
 import '../state/readiness_providers.dart';
 import '../state/ride_providers.dart';
-import 'oem_guidance_screen.dart';
+import 'open_oem_guidance.dart';
+import 'practice_ride_screen.dart';
 import '../theme/palette.dart';
 import '../theme/type_scale.dart';
 import '../widgets/app_buttons.dart';
@@ -256,45 +258,42 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
       _next();
       return;
     }
-    final gateway = ref.read(oemGatewayProvider);
-    final database = ref.read(appDatabaseProvider);
-
-    // THE SAME SCREEN SETTINGS OPENS, not a second copy of the steps. The
-    // wording is quoted from each skin and a paraphrase is a rider who gives up
-    // halfway, so there must only ever be one place it lives.
-    await Navigator.of(context).push<void>(
-      MaterialPageRoute(
-        builder: (context) => Consumer(
-          builder: (context, ref, _) => OemGuidanceScreen(
-            guidance: guidance,
-            acknowledged:
-                ref.watch(oemGuidanceDoneProvider).valueOrNull ?? false,
-            onBack: () => Navigator.of(context).maybePop(),
-            onOpenSetting: gateway.openAutoStart,
-            onAcknowledge: () async {
-              await database.markOemGuidanceDone();
-              ref.invalidate(oemGuidanceDoneProvider);
-              if (context.mounted) await Navigator.of(context).maybePop();
-            },
-          ),
-        ),
-      ),
-    );
+    await showOemGuidance(context, ref);
     // However they left it, done or not, onboarding carries on. Refusing never
     // traps anyone, and this step can be finished later from Settings.
     if (mounted) _next();
   }
 
+  /// The first ride is where people got lost, so the last step is a ride they
+  /// cannot get wrong.
   Widget _ready() => _Panel(
     key: const Key('onboarding_ready'),
     art: LineArt.arrived,
-    heading: 'You are set',
+    heading: 'Try it before your first train',
     body:
-        'Pick where you are going and put the phone away. We will take '
-        'it from here.',
-    action: 'Start',
-    onAction: _next,
+        'A short practice ride. Hear a station, feel the alarm, and learn '
+        'how to stop it.',
+    action: 'Start practice ride',
+    onAction: _practise,
+    quiet: 'Not now',
+    onQuiet: _next,
   );
+
+  Future<void> _practise() async {
+    // SETUP IS DONE NOW, not when the practice ends. The locked-phone test is
+    // where a hard phone may kill the app, and that rider must come back to
+    // Home, never to the permission screens again.
+    unawaited(ref.read(appDatabaseProvider).markOnboardingSeen());
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (context) => PracticeRideScreen(
+          doneLabel: 'Plan my first journey',
+          onDone: () => Navigator.of(context).pop(),
+        ),
+      ),
+    );
+    if (mounted) _next();
+  }
 }
 
 /// One step: the lines, what it is about, and what to press.

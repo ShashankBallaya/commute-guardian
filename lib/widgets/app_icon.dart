@@ -21,7 +21,11 @@ enum AppGlyph {
   forward('M9 5l7 7l-7 7'),
   arrow('M5 12h14M13 6l6 6l-6 6'),
   check('M5 12.5l4.5 4.5l9.5 -10'),
-  clear('M6 6l12 12M18 6l-12 12');
+  clear('M6 6l12 12M18 6l-12 12'),
+  lock(
+    'M7 11h10a2 2 0 0 1 2 2v6a2 2 0 0 1 -2 2h-10a2 2 0 0 1 -2 -2v-6'
+    'a2 2 0 0 1 2 -2M8 11v-3a4 4 0 0 1 8 0v3',
+  );
 
   const AppGlyph(this.path);
   final String path;

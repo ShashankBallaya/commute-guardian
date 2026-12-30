@@ -371,6 +371,13 @@ class WakeEscalation {
   /// taking a call with no ladder live must feel nothing at all.
   DateTime? _nextBuzzAt;
 
+  /// Whether the phone says it is in a call RIGHT NOW. See [onPhoneMode].
+  bool _phoneInCall = false;
+
+  /// This suspension was opened by [_startLadder] itself, so [onPhoneMode] is
+  /// what ends it. False for every suspension the shell asked for.
+  bool _heldByPhone = false;
+
   /// Chain stations announced while the call was live, in order, for the
   /// hang-up catch-up ("the train passed X and Y").
   final List<String> _passedDuringCall = [];
@@ -716,11 +723,27 @@ class WakeEscalation {
     );
   }
 
-  List<WakeAction> _startLadder(DateTime now) {
+  ///
+  /// [afterCall] is the end of a suspension speaking, by a hang-up or by the
+  /// three-minute clock, and it is always LOUD: moving it back to vibration
+  /// would let a phone stuck in call mode hold the alarm quiet for ever.
+  List<WakeAction> _startLadder(DateTime now, {bool afterCall = false}) {
     // The claims are spent the moment a ladder is live. Nothing may inherit
     // them: the next target must earn its own agreement.
     _targetClaim.reset();
     _stopClaim.reset();
+    if (_phoneInCall && !afterCall) {
+      _inCall = true;
+      _heldByPhone = true;
+      _suspendedAt = now;
+      _suspendedLadder = true;
+      _passedDuringCall.clear();
+      _nextBuzzAt = now.add(rungInterval);
+      return const [
+        WakeNote('WAKE starts on vibration: the phone is already in a call.'),
+        Vibrate(),
+      ];
+    }
     _ladderLive = true;
     _rung = 0;
     _nextTransitionAt = now.add(checkInToFirstRung);
@@ -809,8 +832,11 @@ class WakeEscalation {
     bool catchUp = true,
     bool byRider = false,
   }) {
+    // The shell is in charge of this suspension from here on.
+    _heldByPhone = false;
     if (inCall) {
       if (_inCall) {
+        final byRiderUntilNow = _suspendedAt == null;
         // The same silence, held by somebody else now: the rider switched the
         // alarm off during a call, or back on during one.
         _suspendedAt = byRider ? null : now;
@@ -818,7 +844,7 @@ class WakeEscalation {
             ? now.add(rungInterval)
             : null;
         // Back on is a decision about what is AHEAD, like every other re-arm.
-        if (!byRider) _passedDuringCall.clear();
+        if (!byRider && byRiderUntilNow) _passedDuringCall.clear();
         return const [];
       }
       _inCall = true;
@@ -917,7 +943,7 @@ class WakeEscalation {
         _passedDuringCall.contains(chain[targetIndex - 1].id);
     if (triggerPassedDuringCall || _suspendedLadder) {
       _suspendedLadder = false;
-      final actions = _startLadder(now);
+      final actions = _startLadder(now, afterCall: true);
       if (_passedDuringCall.isEmpty) return actions;
       final names = _passedDuringCall
           .map((id) => chain.firstWhere((s) => s.id == id).nameIn(language))
@@ -932,6 +958,19 @@ class WakeEscalation {
       ];
     }
     return const [];
+  }
+
+  /// What the phone itself says about being in a call, asked on every tick.
+  ///
+  /// ANDROID ONLY, and it exists for the call that was ALREADY RUNNING. The
+  /// interruption that reports a call only comes to an app holding the audio,
+  /// so a rider who dialled ten minutes before the alarm was invisible, and the
+  /// alarm opened over their conversation. This never suspends anything by
+  /// itself: it only decides which channel a NEW alarm opens on.
+  List<WakeAction> onPhoneMode({required bool inCall, required DateTime now}) {
+    _phoneInCall = inCall;
+    if (inCall || !_heldByPhone) return const [];
+    return onCallStateChanged(inCall: false, now: now);
   }
 
   /// Any proof of wakefulness: a media-remote tap forwarded by the shell,

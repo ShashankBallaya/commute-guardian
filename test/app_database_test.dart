@@ -259,4 +259,51 @@ void main() {
       expect(await db.flag('nothing_set_this'), isNull);
     });
   });
+
+  group('what History shows', () {
+    Future<void> lasting(
+      Duration time, {
+      required String to,
+      bool reached = false,
+      int? rung,
+    }) => db.record(
+      originId: 'thane',
+      destinationId: to,
+      originName: 'Thane',
+      destinationName: to,
+      startedAt: DateTime(2026, 12, 30, 9),
+      endedAt: DateTime(2026, 12, 30, 9).add(time),
+      reachedDestination: reached,
+      stationCount: 5,
+      alarmsRung: rung,
+    );
+
+    test('A FALSE START IS HIDDEN AND NEVER DELETED', () async {
+      await lasting(const Duration(minutes: 2, seconds: 40), to: 'vashi');
+      await lasting(const Duration(minutes: 3), to: 'kalwa');
+
+      expect((await db.historyRides()).map((r) => r.destinationId), ['kalwa']);
+      expect(await db.recent(), hasLength(2));
+    });
+
+    test('a short ride that got there, or rang, is a real one', () async {
+      const short = Duration(minutes: 2);
+      await lasting(short, to: 'mumbra', reached: true);
+      await lasting(short, to: 'diva', rung: 1);
+      expect(await db.historyRides(), hasLength(2));
+    });
+  });
+
+  test('a name typed in another case replaces, never doubles', () async {
+    for (final (label, to) in [('College', 'vashi'), ('college', 'nerul')]) {
+      await db.saveRoute(
+        label: label,
+        destinationStationId: to,
+        destinationName: to,
+      );
+    }
+    final routes = await db.allSavedRoutes();
+    expect(routes.single.destinationStationId, 'nerul');
+    expect(routes.single.label, 'college');
+  });
 }

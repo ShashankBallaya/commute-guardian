@@ -72,6 +72,7 @@ class _HomeShellState extends ConsumerState<HomeShell> with RideOrchestration {
       // answered on Screen 1, because a declined ride still owes History a row:
       // the rider is saying the journey finished, not that it never happened.
       onDeclineRide: () => unawaited(declineInterrupted()),
+      onPhoneSteps: () => unawaited(openOemGuidance()),
       onHistory: showHistory,
       onSettings: openSettings,
     );

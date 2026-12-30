@@ -195,27 +195,26 @@ class LiveRideNotifier extends AsyncNotifier<LiveRide?> {
   }
 }
 
-/// The minutes left to the rider's stop, or null when the service has nothing
-/// honest to say. Its own provider because [LiveRide] may only hold what the
+/// What the service last worked out about the time left. Its own provider because [LiveRide] may only hold what the
 /// store can answer for, and this is allowed to be missing after a restart.
-class ArrivalNotifier extends Notifier<ArrivalRange?> {
+class ArrivalNotifier extends Notifier<RideTiming> {
   @override
-  ArrivalRange? build() {
+  RideTiming build() {
     final subscription = ref.watch(rideServiceClientProvider).events.listen((
       event,
     ) {
-      if (event is ArrivalEstimated) state = event.range;
-      if (event is RideEndedByService) state = null;
+      if (event is ArrivalEstimated) state = event.timing;
+      if (event is RideEndedByService) state = noTiming;
     });
     ref.onDispose(subscription.cancel);
-    return null;
+    return noTiming;
   }
 
   /// A new ride starts with nothing known.
-  void reset() => state = null;
+  void reset() => state = noTiming;
 }
 
-final arrivalProvider = NotifierProvider<ArrivalNotifier, ArrivalRange?>(
+final arrivalProvider = NotifierProvider<ArrivalNotifier, RideTiming>(
   ArrivalNotifier.new,
 );
 
@@ -478,6 +477,8 @@ class RideAlertsNotifier extends Notifier<RideAlerts> {
       case RideProgressed():
       case DestinationReached():
       case AlightingAt():
+      case MediaButtonPressed():
+      case PracticeReported():
         // Not alerts. Progress belongs to LiveRide, which owns the projection;
         // duplicating it here would give Screen 4 two places to disagree with
         // itself about where the train is.
@@ -580,7 +581,7 @@ final appDatabaseProvider = Provider<AppDatabase>((ref) {
 final rideHistoryProvider = FutureProvider.autoDispose<List<JourneyRecord>>((
   ref,
 ) {
-  return ref.watch(appDatabaseProvider).recent();
+  return ref.watch(appDatabaseProvider).historyRides();
 });
 
 /// Distinct destinations by most recent ride, at most three.

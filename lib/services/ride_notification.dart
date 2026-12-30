@@ -27,6 +27,7 @@ import 'arrival_estimate.dart';
   required bool atStation,
   required AppLanguage language,
   ArrivalRange? arrival,
+  bool held = false,
 }) {
   // NOTHING HERE MAY THROW. The only caller runs in the foreground service
   // isolate, which has no screen, so an exception is SILENT: the ride stops
@@ -62,6 +63,9 @@ import 'arrival_estimate.dart';
   final where = atStation
       ? 'At ${name(reached)}'
       : 'Next: ${name(reached + 1)}';
+  // Short, because a lock screen cuts the end off: that it is standing is the
+  // news, and the app has the rest.
+  if (held) return (title: title, text: '$where. Held up');
   if (arrival == null) return (title: title, text: where);
   return (
     title: title,

@@ -56,6 +56,7 @@ Announcement _arrival(String stationId) => Announcement(
 void main() {
   _wakeToggleTests();
   _etaTrustDistanceTests();
+  _alreadyOnACallTests();
   group('rung escalation while unacknowledged', () {
     test('25 seconds of silence after the check-in escalates to rung 1', () {
       final wake = WakeEscalation(
@@ -2028,6 +2029,92 @@ void _etaTrustDistanceTests() {
             .whereType<Speak>(),
         hasLength(1),
       );
+    });
+  });
+}
+
+/// A call that was running BEFORE the alarm. Android reports a call only to an
+/// app holding the audio, so this one used to be invisible.
+void _alreadyOnACallTests() {
+  DateTime at(int seconds) => _t0.add(Duration(seconds: seconds));
+  WakeEscalation ride({List<String> changes = const []}) => WakeEscalation(
+    chain: _chain,
+    interchangeStationIds: changes,
+    destinationStationId: 'digha',
+  );
+  bool loud(List<WakeAction> actions) =>
+      actions.any((a) => a is Tone || a is Speak);
+
+  group('already on a call when the alarm starts', () {
+    test('THE ALARM OPENS ON VIBRATION AND SAYS NOTHING', () {
+      final wake = ride()..onPhoneMode(inCall: true, now: _t0);
+      final start = wake.onStationEvent(_arrival('thane'), _t0);
+      expect(start.whereType<Vibrate>(), hasLength(1));
+      expect(loud(start), isFalse);
+      expect(wake.isAsking, isTrue, reason: 'the button must be offered');
+
+      var buzzes = 0;
+      for (var s = 5; s < 170; s += 5) {
+        final tick = wake.onTick(at(s));
+        expect(loud(tick), isFalse, reason: 'second $s');
+        buzzes += tick.whereType<Vibrate>().length;
+      }
+      expect(buzzes, greaterThan(5), reason: 'it keeps asking');
+    });
+
+    test('hanging up brings the ordinary alarm back', () {
+      final wake = ride()..onPhoneMode(inCall: true, now: _t0);
+      wake.onStationEvent(_arrival('thane'), _t0);
+      final after = wake.onPhoneMode(inCall: false, now: at(40));
+      expect(loud(after), isTrue);
+      expect(wake.isLadderLive, isTrue);
+      expect(wake.onTick(at(65)).whereType<Tone>(), hasLength(1));
+    });
+
+    test('an answer during the call ends it, and nothing comes back', () {
+      final wake = ride()..onPhoneMode(inCall: true, now: _t0);
+      wake.onStationEvent(_arrival('thane'), _t0);
+      expect(loud(wake.acknowledge(at(20))), isFalse);
+      expect(wake.isAsking, isFalse);
+      expect(wake.onPhoneMode(inCall: false, now: at(60)), isEmpty);
+      expect(wake.onTick(at(120)), isEmpty);
+    });
+
+    test('A PHONE STUCK IN CALL MODE STILL GETS A LOUD ALARM', () {
+      final wake = ride()..onPhoneMode(inCall: true, now: _t0);
+      wake.onStationEvent(_arrival('thane'), _t0);
+      final heard = <WakeAction>[];
+      for (var s = 5; s <= 240; s += 5) {
+        heard
+          ..addAll(wake.onPhoneMode(inCall: true, now: at(s)))
+          ..addAll(wake.onTick(at(s)));
+      }
+      expect(heard.whereType<Tone>(), isNotEmpty);
+    });
+
+    test('the stop passing during the call opens at full on hang-up', () {
+      final wake = ride()..onPhoneMode(inCall: true, now: _t0);
+      wake.onStationEvent(_arrival('thane'), _t0);
+      wake.onStationEvent(_arrival('digha'), at(90));
+      final after = wake.onPhoneMode(inCall: false, now: at(100));
+      expect(after.whereType<Tone>().single.volume, 1.0);
+    });
+
+    test('THE RIDER\'S OFF SWITCH STILL WINS', () {
+      final wake = ride()..onPhoneMode(inCall: true, now: _t0);
+      wake.onStationEvent(_arrival('thane'), _t0);
+      wake.onCallStateChanged(inCall: true, now: at(10), byRider: true);
+      expect(wake.onPhoneMode(inCall: false, now: at(20)), isEmpty);
+      for (var s = 25; s < 400; s += 5) {
+        expect(wake.onTick(at(s)), isEmpty);
+      }
+    });
+
+    test('a call the phone reports with no alarm running changes nothing', () {
+      final wake = ride();
+      expect(wake.onPhoneMode(inCall: true, now: _t0), isEmpty);
+      expect(wake.onPhoneMode(inCall: false, now: at(30)), isEmpty);
+      expect(loud(wake.onStationEvent(_arrival('thane'), at(60))), isTrue);
     });
   });
 }

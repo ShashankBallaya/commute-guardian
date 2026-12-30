@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter_tts/flutter_tts.dart';
 
 import '../models/app_settings.dart';
@@ -41,11 +43,31 @@ class TtsLanguageGateway {
       final found = AppLanguage.values
           .where((l) => subtags.contains(l.tag.split('-').first))
           .toSet();
+      // ANDROID LISTS VOICES IT HAS NOT DOWNLOADED. One of those needs the
+      // network to speak, and a train goes where there is none.
+      if (Platform.isAndroid) {
+        for (final l in {...found}) {
+          if (l == AppLanguage.english) continue;
+          if (await _tts.isLanguageInstalled(l.tag) != true) found.remove(l);
+        }
+      }
       return found.isEmpty
           ? {AppLanguage.english}
           : {...found, AppLanguage.english};
     } catch (_) {
       return {AppLanguage.english};
     }
+  }
+
+  /// The language a ride starting now can really speak: [chosen], or English
+  /// when this phone has since lost that voice, which would be a silent alarm.
+  /// A phone too slow to answer is taken at the rider's word.
+  Future<AppLanguage> speakable(AppLanguage chosen) async {
+    if (chosen == AppLanguage.english) return chosen;
+    final found = await available().timeout(
+      const Duration(seconds: 3),
+      onTimeout: () => {chosen},
+    );
+    return found.contains(chosen) ? chosen : AppLanguage.english;
   }
 }

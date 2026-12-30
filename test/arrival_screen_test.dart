@@ -23,6 +23,7 @@ void main() {
     Duration window = WindDown.countdown,
     bool offerSave = true,
     VoidCallback? onExtend,
+    String? alarmLine,
   }) async {
     final endNows = <int>[];
     final saves = <String>[];
@@ -31,6 +32,7 @@ void main() {
         home: ArrivalScreen(
           destinationName: 'Kalyan',
           summaryLine: '52 min • 18 stations • Dadar → Kalyan',
+          alarmLine: alarmLine,
           autoEndAt: countdown == null ? null : now.add(countdown),
           window: window,
           clock: () => now,
@@ -133,6 +135,34 @@ void main() {
     await tester.pump();
 
     expect(saves, ['Home']);
+  });
+
+  testWidgets('THE RIDER CAN TYPE A NAME OF THEIR OWN', (tester) async {
+    final (_, saves) = await pumpArrival(tester);
+
+    await tester.tap(find.byKey(const Key('save_route_other')));
+    await tester.pumpAndSettle();
+    // An empty name saves nothing and leaves the field open.
+    await tester.tap(find.byKey(const Key('save_route_own')));
+    await tester.pump();
+    expect(saves, isEmpty);
+
+    await tester.enterText(
+      find.byKey(const Key('save_route_name')),
+      '  Mum  house ',
+    );
+    await tester.tap(find.byKey(const Key('save_route_own')));
+    await tester.pumpAndSettle();
+    expect(saves, ['Mum house']);
+    expect(
+      find.text('Saved as Mum house. One tap from home next time.'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('the summary says where the alarm was answered', (tester) async {
+    await pumpArrival(tester, alarmLine: 'Woken at Thakurli');
+    expect(find.textContaining('Woken at Thakurli'), findsOneWidget);
   });
 
   testWidgets('"Not now" takes the prompt away and leaves the ride alone', (

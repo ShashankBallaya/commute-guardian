@@ -81,6 +81,7 @@ class SettingsScreen extends StatelessWidget {
     required this.onLanguage,
     this.onPreviewPulse,
     this.onTryAlarm,
+    this.onPracticeRide,
     this.alarmPlaying = false,
     this.lineId,
     this.onVersionLongPress,
@@ -126,6 +127,9 @@ class SettingsScreen extends StatelessWidget {
   /// live ride does: the alarm of a ride must never be played with.
   final VoidCallback? onTryAlarm;
   final bool alarmPlaying;
+
+  /// Opens the practice ride. Null hides the row, as a live ride does.
+  final VoidCallback? onPracticeRide;
 
   /// The line this rider rides most, for the colour of the switches. Central
   /// before a first ride.
@@ -251,12 +255,27 @@ class SettingsScreen extends StatelessWidget {
                   onTap: tryAlarm,
                 ),
               )
-            : _LinkRow(
-                key: const Key('settings_try_alarm'),
+            : _Row(
+                key: const ValueKey('silent'),
                 label: 'Try the alarm',
-                onTap: tryAlarm,
+                trailing: SmallButton(
+                  key: const Key('settings_try_alarm'),
+                  label: 'Play',
+                  line: line,
+                  onTap: tryAlarm,
+                ),
               ),
       ),
+      if (onPracticeRide case final practise?)
+        _Row(
+          label: 'Practice ride',
+          trailing: SmallButton(
+            key: const Key('settings_practice_ride'),
+            label: 'Start',
+            line: line,
+            onTap: practise,
+          ),
+        ),
     ],
   );
 
@@ -299,11 +318,14 @@ class SettingsScreen extends StatelessWidget {
         line: line,
       ),
       if (onPreviewPulse case final hear?)
-        _LinkRow(
-          key: const Key('settings_preview_pulse'),
+        _Row(
           label: 'Hear it now',
-          glyph: null,
-          onTap: hear,
+          trailing: SmallButton(
+            key: const Key('settings_preview_pulse'),
+            label: 'Play',
+            line: line,
+            onTap: hear,
+          ),
         ),
     ],
   );
@@ -469,18 +491,12 @@ class _Row extends StatelessWidget {
   }
 }
 
-/// A row that goes somewhere, or does one thing.
+/// A row that goes somewhere. One that plays a sound has a button instead.
 class _LinkRow extends StatelessWidget {
-  const _LinkRow({
-    super.key,
-    required this.label,
-    required this.onTap,
-    this.glyph = AppGlyph.forward,
-  });
+  const _LinkRow({super.key, required this.label, required this.onTap});
 
   final String label;
   final VoidCallback onTap;
-  final AppGlyph? glyph;
 
   @override
   Widget build(BuildContext context) => Semantics(
@@ -490,16 +506,14 @@ class _LinkRow extends StatelessWidget {
       radius: 0,
       child: _Row(
         label: label,
-        trailing: glyph == null
-            ? null
-            : Transform.translate(
-                offset: const Offset(7, 0),
-                child: AppIcon(
-                  glyph!,
-                  size: 22,
-                  color: context.palette.textSoft,
-                ),
-              ),
+        trailing: Transform.translate(
+          offset: const Offset(7, 0),
+          child: AppIcon(
+            AppGlyph.forward,
+            size: 22,
+            color: context.palette.textSoft,
+          ),
+        ),
       ),
     ),
   );
@@ -684,8 +698,9 @@ class _Segmented extends StatelessWidget {
 
 /// The voice of the announcements.
 ///
-/// ALL THREE ARE DRAWN, ONLY SOME CAN BE PICKED. A Hindi or Marathi speaker who
-/// sees nothing concludes the app has no plan for them.
+/// ALL THREE ARE DRAWN, and one this phone has no voice for cannot be picked. A
+/// Hindi or Marathi speaker who sees nothing concludes the app has no plan for
+/// them.
 class _LanguagePicker extends StatelessWidget {
   const _LanguagePicker({
     required this.available,
@@ -693,7 +708,7 @@ class _LanguagePicker extends StatelessWidget {
     required this.onChanged,
   });
 
-  /// What this device can speak. Not a gate while the lock is on.
+  /// What this phone can speak.
   final Set<AppLanguage> available;
 
   final AppLanguage selected;
@@ -703,10 +718,16 @@ class _LanguagePicker extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = context.palette;
     const offered = AppLanguage.values;
-    final locked = [
+    final missing = [
       for (final l in offered)
-        if (!l.isSelectable) l.label,
+        if (!available.contains(l)) l.label,
     ];
+    final note = missing.isNotEmpty
+        ? 'This phone has no ${missing.join(' or ')} voice yet. Add it in the '
+              "phone's text-to-speech settings."
+        : selected == AppLanguage.english
+        ? null
+        : 'The voice changes from your next ride. The screens stay in English.';
     return Container(
       padding: const EdgeInsets.only(top: 12, bottom: 4),
       decoration: BoxDecoration(
@@ -728,14 +749,13 @@ class _LanguagePicker extends StatelessWidget {
             keyPrefix: 'settings_language',
             labels: [for (final l in offered) l.label],
             selected: offered.indexOf(selected).clamp(0, offered.length - 1),
-            enabled: [for (final l in offered) l.isSelectable],
+            enabled: [for (final l in offered) available.contains(l)],
             onChanged: (i) => onChanged(offered[i]),
           ),
-          if (locked.isNotEmpty) ...[
+          if (note != null) ...[
             const SizedBox(height: 10),
             Text(
-              '${locked.join(' and ')} are coming soon. '
-              'Every announcement is in English for now.',
+              note,
               style: TextStyle(
                 fontSize: TypeScale.small,
                 height: 1.28,

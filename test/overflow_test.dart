@@ -25,6 +25,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'support/fake_ride_service_client.dart';
+import 'support/fake_permissions.dart';
+import 'package:commute_guardian/screens/onboarding_screen.dart';
+import 'package:commute_guardian/services/practice_sounds.dart';
+import 'package:commute_guardian/screens/practice_ride_screen.dart';
 
 /// EVERY SCREEN, AT EVERY SIZE IT WILL MEET. Added 5 Aug 2026.
 ///
@@ -89,6 +94,10 @@ void main() {
     tester.view.devicePixelRatio = 1.0;
     tester.view.physicalSize = size;
     tester.view.viewInsets = FakeViewPadding(bottom: keyboard);
+    // A phone has a clock. Without it the practice alarm lost its title and
+    // its Skip on the 3T while every test here passed (30 Dec 2026).
+    tester.view.padding = const FakeViewPadding(top: 24);
+    tester.view.viewPadding = const FakeViewPadding(top: 24);
     addTearDown(tester.view.reset);
 
     await tester.pumpWidget(
@@ -311,10 +320,48 @@ void main() {
           journey: journey,
           reachedIndex: at.value,
           wakeChoice: WakeChoice.oneStationBefore,
-          etaLine: 'Arriving around 19:24',
+          etaLine: 'Held up, then 12 to 20 min',
+          nextMinutes: 12,
           onEndJourney: () {},
         ),
       ),
+    );
+  }
+
+  // --------------------------------------------------------- Practice ride
+
+  for (final (name, taps) in const [
+    ('a station', <String>[]),
+    ('the alarm', ['practice_next', 'practice_next']),
+    ('the lock', ['practice_next', 'practice_next', 'wake_ack']),
+  ]) {
+    atEverySize(
+      'practice ride, $name',
+      () => ProviderScope(
+        overrides: [
+          rideServiceClientProvider.overrideWithValue(
+            FakeRideServiceClient()..mediaVolumeValue = 0,
+          ),
+          practiceSoundsProvider.overrideWithValue(_SilentSounds()),
+          permissionsGatewayProvider.overrideWithValue(FakePermissions()),
+        ],
+        child: MaterialApp(
+          theme: commuteGuardianTheme(Palette.dark),
+          home: PracticeRideScreen(onDone: () {}),
+        ),
+      ),
+      after: (tester) async {
+        for (final key in taps) {
+          await tester.tap(find.byKey(Key(key)));
+          await tester.pump(const Duration(milliseconds: 400));
+          await tester.pump(const Duration(milliseconds: 400));
+        }
+        final error = tester.takeException();
+        // The alarm keeps a timer for as long as it rings.
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump(const Duration(seconds: 1));
+        if (error != null) throw error as Object;
+      },
     );
   }
 
@@ -367,6 +414,7 @@ void main() {
       home: ArrivalScreen(
         destinationName: longestName,
         summaryLine: '52 min • 18 stations • Dadar → Kalyan',
+        alarmLine: 'Woken at Chhatrapati Shivaji Maharaj Terminus',
         autoEndAt: DateTime(2026, 8, 5, 19, 53),
         clock: () => DateTime(2026, 8, 5, 19, 52, 21),
         onEndNow: () {},
@@ -374,6 +422,32 @@ void main() {
         onSaveRoute: (_) {},
       ),
     ),
+  );
+
+  atEverySize(
+    'arrival, typing a name',
+    () => MaterialApp(
+      theme: commuteGuardianTheme(Palette.dark),
+      home: ArrivalScreen(
+        destinationName: longestName,
+        summaryLine: '52 min • 18 stations • Dadar → Kalyan',
+        alarmLine: 'Woken at Chhatrapati Shivaji Maharaj Terminus',
+        autoEndAt: DateTime(2026, 8, 5, 19, 53),
+        clock: () => DateTime(2026, 8, 5, 19, 52, 21),
+        onEndNow: () {},
+        onExtend: () {},
+        onSaveRoute: (_) {},
+      ),
+    ),
+    keyboard: 260,
+    after: (tester) async {
+      final other = find.byKey(const Key('save_route_other'));
+      await tester.ensureVisible(other);
+      await tester.pumpAndSettle();
+      await tester.tap(other);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('save_route_name')), findsOneWidget);
+    },
   );
 
   // ---------------------------------------------------------------- Screen 6
@@ -478,3 +552,11 @@ void main() {
 /// Screen 4 grew a crowd-mode control on 12 Aug 2026. These fixtures do not
 /// exercise it; the tests that do pass their own callback.
 void _ignore(bool _) {}
+
+class _SilentSounds extends PracticeSounds {
+  @override
+  Future<void> play(PracticeSound sound) async {}
+
+  @override
+  Future<void> stop() async {}
+}

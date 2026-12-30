@@ -128,6 +128,23 @@ class ClipLibrary {
   }) {
     final key = '${stationId}__${kind.fileSuffix}';
     if (_sentences[key] != expectedSentence) return null;
+    return _file(key);
+  }
+
+  /// The clip cut from exactly [sentence], whatever station and kind it was
+  /// filed under, or null.
+  ///
+  /// For the wake lines, which reach the voice as finished sentences. The
+  /// byte-identical rule is the whole lookup, so it cannot name a wrong
+  /// station: a sentence the pack was not cut from finds nothing.
+  File? clipForSentence(String sentence) {
+    for (final entry in _sentences.entries) {
+      if (entry.value == sentence) return _file(entry.key);
+    }
+    return null;
+  }
+
+  File? _file(String key) {
     for (final extension in extensions) {
       final file = File('${root.path}${Platform.pathSeparator}$key.$extension');
       if (file.existsSync()) return file;
