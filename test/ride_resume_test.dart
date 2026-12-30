@@ -19,7 +19,6 @@ import 'support/fake_ride_service_client.dart';
 /// keeping the decision pure: a jetsam is a state, not an event, and the state
 /// is two booleans and a timestamp.
 void main() {
-
   /// The store as the dead service left it: a ride in flight, no service.
   PersistedRide killed({
     String? originId = 'shahad',
@@ -74,7 +73,6 @@ void main() {
       expect(ride!.routeChainIds, isNull);
     });
   });
-
 
   final now = DateTime(2026, 8, 16, 20, 15);
 
@@ -134,9 +132,9 @@ void main() {
     });
 
     test('the offer expires, so this morning is not offered at dinner', () {
-      final started = now.subtract(resumeWindow).subtract(
-        const Duration(minutes: 1),
-      );
+      final started = now
+          .subtract(resumeWindow)
+          .subtract(const Duration(minutes: 1));
       expect(
         interruptedRideFrom(
           killed(startedAt: started),
@@ -327,8 +325,9 @@ void main() {
       );
     });
 
-    List<Station> chain(List<String> ids) =>
-        [for (final id in ids) repo.stationsById[id]!];
+    List<Station> chain(List<String> ids) => [
+      for (final id in ids) repo.stationsById[id]!,
+    ];
 
     // THE RIDE THAT DIED ON 16 AUG 2026, and EVERY station on it.
     //
@@ -339,11 +338,32 @@ void main() {
     // A planned chain always holds every station, so the segments hug the
     // track. A test that skips them measures a corridor the app never uses.
     final homeward = [
-      'csmt', 'masjid', 'sandhurst_road', 'byculla', 'chinchpokli',
-      'currey_road', 'parel', 'dadar', 'matunga', 'sion', 'kurla',
-      'vidyavihar', 'ghatkopar', 'vikhroli', 'kanjurmarg', 'bhandup', 'nahur',
-      'mulund', 'thane', 'mumbra', 'diva', 'kopar', 'dombivli', 'thakurli',
-      'kalyan', 'shahad',
+      'csmt',
+      'masjid',
+      'sandhurst_road',
+      'byculla',
+      'chinchpokli',
+      'currey_road',
+      'parel',
+      'dadar',
+      'matunga',
+      'sion',
+      'kurla',
+      'vidyavihar',
+      'ghatkopar',
+      'vikhroli',
+      'kanjurmarg',
+      'bhandup',
+      'nahur',
+      'mulund',
+      'thane',
+      'mumbra',
+      'diva',
+      'kopar',
+      'dombivli',
+      'thakurli',
+      'kalyan',
+      'shahad',
     ];
 
     test('a train BETWEEN two stations is on the corridor, not lost', () {

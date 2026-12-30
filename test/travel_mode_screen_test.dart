@@ -12,6 +12,17 @@ import 'package:flutter_test/flutter_test.dart';
 /// Everything here is drawn from ONE number, reachedIndex, published by the
 /// service's own RideProgress. There is no second projector.
 void main() {
+  // Reduced motion: the rider's dot breathes for as long as it is on screen, so
+  // pumpAndSettle would never find a quiet frame.
+  setUp(() {
+    final dispatcher =
+        TestWidgetsFlutterBinding.ensureInitialized().platformDispatcher;
+    dispatcher.accessibilityFeaturesTestValue = const FakeAccessibilityFeatures(
+      disableAnimations: true,
+    );
+    addTearDown(dispatcher.clearAccessibilityFeaturesTestValue);
+  });
+
   late StationRepository repo;
   late Journey journey;
 
@@ -153,7 +164,7 @@ void main() {
 
   testWidgets('the destination is marked as the rider\'s stop', (tester) async {
     await pump(tester, reachedIndex: 0);
-    expect(find.text('Kalyan (your stop)'), findsOneWidget);
+    expect(find.bySemanticsLabel('Kalyan, your stop'), findsOneWidget);
   });
 
   testWidgets('THERE IS NO ETA, and no invented one either', (tester) async {
@@ -286,55 +297,25 @@ void main() {
     expect(find.byKey(const Key('end_journey')), findsOneWidget);
   });
 
-  group("THE RIDER'S WAKE TOGGLE, on the shield pill", () {
-    testWidgets('the pill says which state it is in, both ways', (tester) async {
-      await pump(tester, reachedIndex: 1);
-      expect(find.text('Wake-up on'), findsOneWidget);
+  testWidgets('ALARM OFF SAYS WHAT SURVIVES, not only what stopped', (
+    tester,
+  ) async {
+    await pump(tester, reachedIndex: 1, wakeEnabled: false);
+    expect(find.text('1 station before Kalyan'), findsNothing);
+    expect(
+      find.text('Off for this journey. Stations are still announced.'),
+      findsOneWidget,
+    );
+  });
 
-      await pump(tester, reachedIndex: 1, wakeEnabled: false);
-      expect(find.text('Wake-up off'), findsOneWidget);
-    });
-
-    testWidgets('THE PILL IS THE CONTROL, which it only looked like before', (
-      tester,
-    ) async {
-      // It was shaped like a toggle and was a statement, which is the same lie
-      // as the wake control deleted on 11 Aug with the sign reversed.
-      final taps = <bool>[];
-      await pump(tester, reachedIndex: 1, wakeTaps: taps);
-
-      await tester.tap(find.byKey(const Key('wake_toggle')));
-      await tester.pumpAndSettle();
-
-      expect(taps, [false], reason: 'an armed alarm turns off');
-    });
-
-    testWidgets('THE ROW AGREES WITH THE PILL, or the screen contradicts itself', (
-      tester,
-    ) async {
-      // The first build on the device showed "Wake-up off" directly above
-      // "Wake me up, 2 stations before Kalyan", in the two places a rider looks
-      // before pocketing the phone. (The count reads one since 4 Sep 2026;
-      // both are checked here so the row cannot agree with a stale pill.)
-      await pump(tester, reachedIndex: 1, wakeEnabled: false);
-
-      expect(find.text('2 stations before Kalyan'), findsNothing);
-      expect(find.text('1 station before Kalyan'), findsNothing);
-      expect(
-        find.text('Off for this journey. Stations are still announced.'),
-        findsOneWidget,
-        reason: 'and it must say what SURVIVES, not only what stopped',
-      );
-    });
-
-    testWidgets('it clears the 48 dp floor like every other target', (
-      tester,
-    ) async {
-      await pump(tester, reachedIndex: 1);
-
-      final size = tester.getSize(find.byKey(const Key('wake_toggle')));
-      expect(size.height, greaterThanOrEqualTo(48.0));
-    });
+  testWidgets('THERE IS ONE WAKE CONTROL, not two that can disagree', (
+    tester,
+  ) async {
+    await pump(tester, reachedIndex: 1);
+    expect(find.byKey(const Key('wake_switch')), findsOneWidget);
+    expect(find.textContaining('Wake-up on'), findsNothing);
+    final size = tester.getSize(find.byKey(const Key('wake_switch')));
+    expect(size.height, greaterThanOrEqualTo(48.0));
   });
 
   group('CROWD MODE, moved onto this screen 12 Aug 2026', () {
@@ -480,25 +461,33 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(tester.takeException(), isNull);
-    expect(find.byType(SingleChildScrollView), findsOneWidget);
+    expect(
+      find.ancestor(
+        of: find.text('You are here'),
+        matching: find.byType(SingleChildScrollView),
+      ),
+      findsOneWidget,
+    );
   });
 
-  testWidgets('the shield says the app is watching, on one line', (
+  testWidgets('THE STOP STAYS ON SCREEN on a ride too long for the phone', (
     tester,
   ) async {
-    // A PILL since 11 Aug 2026, matching Screen 1's status chip. It was a bare
-    // icon beside a hard-wrapped two-line label, which is why the icon looked
-    // misaligned: a 22 px glyph centred against two lines sits level with the
-    // gap between them. The copy shortened to fit one line, because a pill that
-    // wraps is not a pill.
-    await pump(tester, reachedIndex: 2);
-    expect(find.text('Wake-up on'), findsOneWidget);
-    final label = tester.widget<Text>(find.text('Wake-up on'));
-    expect(
-      label.maxLines,
-      1,
-      reason: 'the badge gives way by ellipsis, not by wrapping',
+    tester.view.physicalSize = const Size(1080, 1920);
+    tester.view.devicePixelRatio = 3;
+    addTearDown(tester.view.reset);
+    journey = repo.planner.plan(originId: 'csmt', destinationId: 'kasara');
+    addTearDown(
+      () => journey = repo.planner.plan(
+        originId: 'thane',
+        destinationId: 'kalyan',
+      ),
     );
+    await pump(tester, reachedIndex: 0);
+    final stop = tester.getRect(find.text('Kasara'));
+    final wake = tester.getRect(find.byKey(const Key('wake_switch')));
+    expect(stop.bottom, lessThan(wake.top));
+    expect(find.text('Kasara').hitTestable(), findsOneWidget);
   });
 
   group('AT a station reads differently from PAST it', () {

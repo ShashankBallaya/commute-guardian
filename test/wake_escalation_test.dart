@@ -1686,6 +1686,29 @@ void _wakeToggleTests() {
       expect(wake.isLadderLive, isTrue);
     });
 
+    test('A CALL THAT ENDS AFTER THE LAST ALARM WAS ANSWERED says nothing and '
+        'does not throw', () {
+      // 29 Dec 2026. With no target left, the hang-up path indexed one past
+      // the end of the targets and threw inside the service. Answer the last
+      // alarm, take a call on the platform, hang up: an ordinary evening.
+      final wake = build();
+      wake.onStationEvent(_arrival('thane'), _t0);
+      expect(wake.isLadderLive, isTrue);
+      wake.acknowledge(_t0.add(const Duration(seconds: 5)));
+
+      wake.onCallStateChanged(
+        inCall: true,
+        now: _t0.add(const Duration(seconds: 9)),
+      );
+      final after = wake.onCallStateChanged(
+        inCall: false,
+        now: _t0.add(const Duration(minutes: 1)),
+      );
+
+      expect(after, isEmpty);
+      expect(wake.isLadderLive, isFalse);
+    });
+
     test('a call still gets its catch-up, unchanged', () {
       // The default is what it always was, so this change cannot have moved
       // the call behaviour the 13 Jul return leg is the reason for.
@@ -1997,10 +2020,12 @@ void _etaTrustDistanceTests() {
       expect(wake.isLadderLive, isFalse);
       // The Thane ladder must still be there to arm.
       expect(
-        wake.onStationEvent(
-          _arrival('kalwa'),
-          _t0.add(const Duration(seconds: 30)),
-        ).whereType<Speak>(),
+        wake
+            .onStationEvent(
+              _arrival('kalwa'),
+              _t0.add(const Duration(seconds: 30)),
+            )
+            .whereType<Speak>(),
         hasLength(1),
       );
     });

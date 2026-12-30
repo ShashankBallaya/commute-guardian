@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 
 import '../state/journey_providers.dart';
+import '../theme/motion.dart';
 import '../theme/palette.dart';
 import '../theme/type_scale.dart';
+import 'settle_size.dart';
 import 'pressable.dart';
 
 /// "You're near: Dadar", the quiet live chip at the top of every pre-ride
@@ -31,12 +33,16 @@ class StatusChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final (dotColor, label, station) = switch (state) {
-      GpsState.locating => (Palette.dotAmber, 'Locating...', null),
-      GpsState.located => (Palette.dotGreen, "You're near: ", stationName),
+      GpsState.locating => (context.palette.textFaint, 'Locating...', null),
+      GpsState.located => (
+        context.palette.central,
+        "You're near: ",
+        stationName,
+      ),
       // Dim, not red. Unavailable is inactive, not an error, and the only red
       // in this palette is the journey CTA. See Palette's class comment.
       GpsState.unavailable => (
-        Palette.textDim(0.25),
+        context.palette.textFaint,
         'Location unavailable. Tap to retry',
         null,
       ),
@@ -45,7 +51,7 @@ class StatusChip extends StatelessWidget {
     // Reduced motion takes the TRANSITIONS and never the states. The chip must
     // still say where the rider is; it just stops moving to say it.
     final reduced = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
-    final duration = reduced ? Duration.zero : const Duration(milliseconds: 200);
+    final duration = reduced ? Duration.zero : Motion.enter;
 
     // The Align sits OUTSIDE the press target on purpose. The chip hugs its
     // content and the Align stretches full width, so scaling the Align would
@@ -62,24 +68,23 @@ class StatusChip extends StatelessWidget {
         // thumb that had just tapped it. This is the one element on the screen
         // that says the app knows where the rider is, and a hard cut on it
         // reads as the app restarting rather than as the app answering.
-        child: AnimatedSize(
-          duration: duration,
-          curve: Curves.easeOut,
+        child: SettleSize(
           alignment: Alignment.centerLeft,
-          child: _chipBody(dotColor, label, station, duration),
+          child: _chipBody(context, dotColor, label, station, duration),
         ),
       ),
     );
   }
 
   Widget _chipBody(
+    BuildContext context,
     Color dotColor,
     String label,
     String? station,
     Duration duration,
   ) {
     return Container(
-      decoration: Palette.glassCard(radius: 28),
+      decoration: context.palette.card(radius: 28),
       // 13, not 12. At 12 the chip measured 47 dp, one under the 48 dp touch
       // minimum, found on 1 Aug 2026 by the floor test added to Screen 1 while
       // trimming buttons that were too LARGE. It matters more here than the
@@ -96,7 +101,7 @@ class StatusChip extends StatelessWidget {
           // the dot keeps its transition when the size loses one.
           AnimatedContainer(
             duration: duration,
-            curve: Curves.easeOut,
+            curve: Motion.easeOut,
             width: 12,
             height: 12,
             decoration: BoxDecoration(
@@ -106,7 +111,7 @@ class StatusChip extends StatelessWidget {
               boxShadow: state == GpsState.located
                   ? [
                       BoxShadow(
-                        color: Palette.dotGreen.withValues(alpha: 0.4),
+                        color: context.palette.central.withValues(alpha: 0.4),
                         blurRadius: 8,
                         spreadRadius: 2,
                       ),
@@ -141,7 +146,7 @@ class StatusChip extends StatelessWidget {
                 ),
                 style: TextStyle(
                   fontSize: TypeScale.body,
-                  color: Palette.textDim(0.9),
+                  color: context.palette.text,
                 ),
               ),
             ),

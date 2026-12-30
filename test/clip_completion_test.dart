@@ -71,34 +71,37 @@ void main() {
       },
     );
 
-    test('the .map<void> fix survives a timeout that never completes', () async {
-      final controller = StreamController<AudioEvent>();
-      addTearDown(controller.close);
-      final completed =
-          completionStreamLikeAudioplayers(controller).map<void>((_) {}).first
-            ..ignore();
+    test(
+      'the .map<void> fix survives a timeout that never completes',
+      () async {
+        final controller = StreamController<AudioEvent>();
+        addTearDown(controller.close);
+        final completed = completionStreamLikeAudioplayers(
+          controller,
+        ).map<void>((_) {}).first..ignore();
 
-      var timedOut = false;
-      await completed.timeout(
-        const Duration(milliseconds: 10),
-        onTimeout: () {
-          timedOut = true;
-          return null;
-        },
-      );
+        var timedOut = false;
+        await completed.timeout(
+          const Duration(milliseconds: 10),
+          onTimeout: () {
+            timedOut = true;
+            return null;
+          },
+        );
 
-      // The point of the whole thing: a missing completion EVENT must not be
-      // read as a missing CLIP. It ends quietly and the queue moves on.
-      expect(timedOut, isTrue);
-    });
+        // The point of the whole thing: a missing completion EVENT must not be
+        // read as a missing CLIP. It ends quietly and the queue moves on.
+        expect(timedOut, isTrue);
+      },
+    );
 
     test('the .map<void> fix still completes normally when the event '
         'does arrive', () async {
       final controller = StreamController<AudioEvent>();
       addTearDown(controller.close);
-      final completed =
-          completionStreamLikeAudioplayers(controller).map<void>((_) {}).first
-            ..ignore();
+      final completed = completionStreamLikeAudioplayers(
+        controller,
+      ).map<void>((_) {}).first..ignore();
 
       var timedOut = false;
       controller.add(_complete);
@@ -116,9 +119,9 @@ void main() {
     test('non-completion events do not end the wait', () async {
       final controller = StreamController<AudioEvent>();
       addTearDown(controller.close);
-      final completed =
-          completionStreamLikeAudioplayers(controller).map<void>((_) {}).first
-            ..ignore();
+      final completed = completionStreamLikeAudioplayers(
+        controller,
+      ).map<void>((_) {}).first..ignore();
 
       controller.add(
         const AudioEvent(
@@ -166,9 +169,9 @@ void main() {
         .whereType<File>()
         .where((file) => file.path.endsWith('.dart'))
         .where(
-          (file) => !file.path.replaceAll(r'\', '/').endsWith(
-            'services/player_completion.dart',
-          ),
+          (file) => !file.path
+              .replaceAll(r'\', '/')
+              .endsWith('services/player_completion.dart'),
         )
         .toList();
 
@@ -179,7 +182,8 @@ void main() {
       expect(
         files.map((file) => file.path.replaceAll(r'\', '/')),
         contains(endsWith('lib/services/pulse_output.dart')),
-        reason: 'a known audio file must be inside the walk, or the walk is '
+        reason:
+            'a known audio file must be inside the walk, or the walk is '
             'looking somewhere else',
       );
     });
@@ -192,7 +196,8 @@ void main() {
       expect(
         offenders,
         isEmpty,
-        reason: 'use completionOf(player); a raw onPlayerComplete is the '
+        reason:
+            'use completionOf(player); a raw onPlayerComplete is the '
             '14 Aug 2026 bug waiting for its next onTimeout closure',
       );
     });

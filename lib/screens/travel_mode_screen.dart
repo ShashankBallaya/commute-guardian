@@ -1,40 +1,36 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import '../models/journey.dart';
+import '../models/line.dart';
 import '../models/station.dart';
+import '../services/route_legs.dart';
+import '../theme/motion.dart';
 import '../theme/palette.dart';
 import '../theme/type_scale.dart';
+import '../widgets/app_icon.dart';
+import '../widgets/position_dot.dart';
 import '../widgets/pressable.dart';
 import '../widgets/pulse_switch.dart';
+import '../widgets/station_name.dart';
+import '../widgets/swap.dart';
+import '../widgets/settle_size.dart';
 
 /// Screen 4, Travel Mode. The app's home for the whole journey.
 ///
-/// Frame approved 16 Jul 2026 (v2), built 29 Jul. Everything here is drawn from
-/// ONE number, [reachedIndex], which the service's own RideProgress publishes.
-/// The UI could re-derive it from the raw fix stream it already receives, and
-/// deliberately does not: that would be a second projector against the same
-/// chain, and this project has been bitten by exactly that shape before.
+/// Everything here is drawn from ONE number, [reachedIndex], which the
+/// service's own RideProgress publishes. The UI could re-derive it from the raw
+/// fixes and deliberately does not: that would be a second projector against
+/// the same chain, and this project has been bitten by that shape before.
 ///
-/// NO ETA. The approved frame carries "Arriving 19:52 (estimate)" and there is
-/// no ETA anywhere in the codebase; a live on-device estimate was decided on
-/// 12 Jul and never built. Scoped to Phase 3 by the owner on 29 Jul rather than
-/// shipped as a fabricated time, because a wrong arrival time on this screen is
-/// worse than no arrival time: the whole product is a promise about when to
-/// wake up. [etaLine] is the seam it will land on.
+/// ONE LOUD THING, the count. The line under it says where, the rows under that
+/// say what is on, and End journey stays quiet until it is held.
 ///
-/// MOTION, and mostly the absence of it. This screen is OPEN IN A POCKET for
-/// the length of a journey, and its battery draw is already over the handover's
-/// budget at 9 to 10 percent an hour. So exactly one thing animates: the
-/// remaining-station count, because a change there is the actual news and
-/// happens every few minutes. Two things were deliberately NOT animated:
-///   - The "you are here" dot does NOT pulse. A continuous animation on a
-///     screen held for 45+ minutes is the one shape this app cannot afford, and
-///     the glow already says "live" without costing a frame.
-///   - The station list does NOT stagger in. Stagger is an entrance effect, and
-///     this list is not entering; it is a place the rider keeps coming back to.
+/// WHAT MOVES: the count when it changes, and the rider's dot, whose ring
+/// breathes slowly (the owner's ask, 29 Dec 2026). Both stop with the screen,
+/// because Flutter draws no frames for a phone that is locked in a pocket,
+/// which is where this ride is spent.
 class TravelModeScreen extends StatelessWidget {
   const TravelModeScreen({
     super.key,
@@ -50,7 +46,16 @@ class TravelModeScreen extends StatelessWidget {
     required this.onEndJourney,
     this.etaLine,
     this.onOpenSpeed,
+    this.linesById = const {},
+    this.corner,
   });
+
+  /// The network's lines, so the ride is drawn in their colours.
+  final Map<String, Line> linesById;
+
+  /// What sits in the top corner: the sun and moon switch on a real ride.
+  /// Passed in, because this screen takes callbacks and knows no providers.
+  final Widget? corner;
 
   /// Opens the speed screen. NULL HIDES THE ROW, which is how this screen stays
   /// pumpable on its own in a test and how the debug host opts out.
@@ -74,16 +79,14 @@ class TravelModeScreen extends StatelessWidget {
 
   final WakeChoice wakeChoice;
 
-  /// Whether the alarm will fire on THIS ride. The pill is the control.
+  /// Whether the alarm will fire on THIS ride.
   ///
   /// It is per journey and resets to armed at every Start, which is enforced in
   /// the service rather than promised here: a remembered "off" is how somebody
   /// misses their stop in October having switched it off in August.
   ///
-  /// THE PILL WAS ALREADY SHAPED LIKE A TOGGLE and was not one, which is the
-  /// same lie as the wake control deleted on 11 Aug, in the other direction: it
-  /// said "Wake-up on" as a statement while looking like something you could
-  /// press. Now it is one.
+  /// ONE control since 30 Dec 2026, the switch on the row. A pill beside the
+  /// count said the same thing a second time.
   final bool wakeEnabled;
 
   final ValueChanged<bool> onWakeEnabled;
@@ -113,8 +116,8 @@ class TravelModeScreen extends StatelessWidget {
   /// asleep on.
   final VoidCallback onEndJourney;
 
-  /// PHASE 3 SEAM. Null today, and the line is simply absent rather than
-  /// guessed at.
+  /// "about 12 to 16 min", from `arrival_estimate.dart`. Null most of the ride,
+  /// and the line is then absent rather than guessed at.
   final String? etaLine;
 
   List<Station> get _chain => journey.chain;
@@ -134,50 +137,70 @@ class TravelModeScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
+    final stops = routeStops(journey, linesById);
+    // The line the rider is on NOW, so the count changes colour with the train.
+    final here = reachedIndex.clamp(0, stops.isEmpty ? 0 : stops.length - 1);
+    final color = palette.line(stops.isEmpty ? null : stops[here].lineId);
     return Scaffold(
       body: SafeArea(
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(22, 12, 22, 20),
+          padding: const EdgeInsets.fromLTRB(14, 8, 22, 16),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              _Header(
-                stationsRemaining: _stationsRemaining,
-                destinationName: _destinationName,
-                etaLine: etaLine,
-                wakeEnabled: wakeEnabled,
-                onWakeEnabled: onWakeEnabled,
+              _inset(
+                _Header(
+                  stationsRemaining: _stationsRemaining,
+                  etaLine: etaLine,
+                  color: color,
+                  corner: corner,
+                ),
               ),
-              const SizedBox(height: 20),
-              // The card owns the flexible space and scrolls INSIDE its own
-              // border. Scrolling the card as a whole clipped a row against the
-              // card edge on the 3T, which reads as broken rather than as more
-              // content below.
+              const SizedBox(height: 12),
               Expanded(
-                child: _ChainCard(
-                  chain: _chain,
+                child: _Chain(
+                  stops: stops,
+                  color: color,
                   reachedIndex: reachedIndex,
                   atStation: atStation,
                   collapsedCount: _collapsedCount,
                 ),
               ),
-              const SizedBox(height: 16),
-              _WakeCard(
-                choice: wakeChoice,
-                wakeEnabled: wakeEnabled,
-                onWakeEnabled: onWakeEnabled,
-                destinationName: _destinationName,
-                chainLength: _chain.length,
-                crowdMode: crowdMode,
-                pulseIntervalSeconds: pulseIntervalSeconds,
-                onCrowdMode: onCrowdMode,
+              const SizedBox(height: 8),
+              // At a large text size on a small phone the rows below the line
+              // could push End journey off the screen. They take at most this
+              // much and scroll inside it, with the wake switch first.
+              ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxHeight:
+                      MediaQuery.sizeOf(context).height *
+                      (MediaQuery.textScalerOf(context).scale(1) > 1.5
+                          ? (MediaQuery.sizeOf(context).height < 600
+                                ? 0.2
+                                : 0.32)
+                          : 0.43),
+                ),
+                child: SingleChildScrollView(
+                  physics: const ClampingScrollPhysics(),
+                  child: _inset(
+                    _RideControls(
+                      color: color,
+                      choice: wakeChoice,
+                      wakeEnabled: wakeEnabled,
+                      onWakeEnabled: onWakeEnabled,
+                      destinationName: _destinationName,
+                      chainLength: _chain.length,
+                      crowdMode: crowdMode,
+                      pulseIntervalSeconds: pulseIntervalSeconds,
+                      onCrowdMode: onCrowdMode,
+                      onOpenSpeed: onOpenSpeed,
+                    ),
+                  ),
+                ),
               ),
-              if (onOpenSpeed != null) ...[
-                const SizedBox(height: 16),
-                _SpeedEntry(onTap: onOpenSpeed!),
-              ],
-              const SizedBox(height: 16),
-              _EndJourneyButton(onConfirmed: onEndJourney),
+              const SizedBox(height: 8),
+              _inset(EndJourneyButton(onConfirmed: onEndJourney)),
             ],
           ),
         ),
@@ -185,6 +208,11 @@ class TravelModeScreen extends StatelessWidget {
     );
   }
 }
+
+/// The page margin is 22, and the line's own area starts 8 before it: the ring
+/// round the rider's dot is wider than the line and a list clips at its edge.
+Widget _inset(Widget child) =>
+    Padding(padding: const EdgeInsets.only(left: 8), child: child);
 
 /// When the wake alert fires. REPORTED BY THE SCREEN, not chosen on it.
 ///
@@ -220,483 +248,328 @@ enum WakeChoice {
 class _Header extends StatelessWidget {
   const _Header({
     required this.stationsRemaining,
-    required this.destinationName,
     required this.etaLine,
-    required this.wakeEnabled,
-    required this.onWakeEnabled,
+    required this.color,
+    required this.corner,
   });
 
   final int stationsRemaining;
-  final String destinationName;
   final String? etaLine;
-  final bool wakeEnabled;
-  final ValueChanged<bool> onWakeEnabled;
+  final Color color;
+  final Widget? corner;
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
+    // The number is a PICTURE at this size and already readable across a
+    // carriage, so a raised text size moves it only a little. The words beside
+    // it grow in full.
+    final scale = MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 1.15);
+    final words = TextStyle(
+      fontSize: TypeScale.stop,
+      height: 1.15,
+      fontWeight: FontWeight.w600,
+      color: palette.textSoft,
+    );
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  // THE ONE ANIMATED THING ON THIS SCREEN, and the only one
-                  // that earns it: the count changing IS the news, roughly once
-                  // every few minutes. It rises as it fades, so the direction
-                  // of travel reads without being read. Everything else here is
-                  // static on purpose (see the class comment).
-                  AnimatedSwitcher(
-                    duration: const Duration(milliseconds: 220),
-                    switchInCurve: const Cubic(0.23, 1, 0.32, 1),
-                    switchOutCurve: const Cubic(0.23, 1, 0.32, 1),
-                    transitionBuilder: (child, animation) => FadeTransition(
-                      opacity: animation,
-                      child: SlideTransition(
-                        position: Tween(
-                          begin: const Offset(0, 0.35),
-                          end: Offset.zero,
-                        ).animate(animation),
-                        child: child,
-                      ),
+          child: Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                // It rises as it fades: the count changing IS the news, once
+                // every few minutes.
+                Swap(
+                  rise: 0.35,
+                  child: Text(
+                    '$stationsRemaining',
+                    key: ValueKey(stationsRemaining),
+                    textScaler: TextScaler.linear(scale),
+                    textHeightBehavior: const TextHeightBehavior(
+                      applyHeightToFirstAscent: true,
+                      applyHeightToLastDescent: true,
                     ),
-                    child: Text(
-                      '$stationsRemaining',
-                      key: ValueKey(stationsRemaining),
-                      style: const TextStyle(
-                        fontSize: TypeScale.hero,
-                        letterSpacing: TypeScale.heroTracking,
-                        height: 1,
-                        fontWeight: FontWeight.w700,
-                        color: Palette.dotGreen,
-                      ),
+                    style: TextStyle(
+                      fontSize: TypeScale.hero,
+                      height: 1,
+                      fontWeight: FontWeight.w600,
+                      color: color,
                     ),
                   ),
-                  const SizedBox(width: 10),
-                  // Flexible: a two-digit count next to a long label overflowed
-                  // this row by 124 px on a 3T. The number is the headline and
-                  // never gives way; the label does.
-                  Flexible(
-                    child: Padding(
-                      padding: const EdgeInsets.only(bottom: 6),
-                      child: Text(
-                        // "to go", not "to". The owner read "1 station to
-                        // Ambivli" as one station BEFORE Ambivli and reported
-                        // it as an off-by-one, on a screen he wrote himself.
-                        // The count was right; the phrase had two readings,
-                        // and this is the number a half-asleep rider trusts
-                        // most because it is the largest thing here.
-                        stationsRemaining == 1
-                            ? 'station to go'
-                            : 'stations to go',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: TypeScale.body,
-                          color: Palette.textDim(0.75),
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 4),
-              Text(
-                destinationName,
-                style: const TextStyle(
-                  fontSize: TypeScale.title,
-                  fontWeight: FontWeight.w700,
-                  color: Palette.text,
                 ),
-              ),
-              if (etaLine != null) ...[
-                const SizedBox(height: 2),
-                Text(
-                  etaLine!,
-                  style: TextStyle(
-                    fontSize: TypeScale.body,
-                    color: Palette.textDim(0.6),
+                const SizedBox(width: 14),
+                // The number is the headline and never gives way; the words do.
+                Flexible(
+                  child: Padding(
+                    padding: const EdgeInsets.only(bottom: 9),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        // "to go", not "to". The owner read "1 station to
+                        // Ambivli" as one station BEFORE Ambivli, on a screen
+                        // he wrote himself.
+                        Text(
+                          stationsRemaining == 1
+                              ? 'station to go'
+                              : 'stations to go',
+                          style: words,
+                        ),
+                        if (etaLine case final eta?) Text(eta, style: words),
+                      ],
+                    ),
                   ),
                 ),
               ],
-            ],
+            ),
           ),
         ),
-        // Flexible, so the badge gives way before the headline does. It is the
-        // reassurance, not the news, and its two-line label grows with the
-        // font size until it squeezes the station count into the gutter
-        // (4.6 px past the row on a 320 dp phone, measured 5 Aug 2026).
-        Flexible(
-          child: _ShieldBadge(enabled: wakeEnabled, onChanged: onWakeEnabled),
-        ),
+        // Its picture sits in the middle of a 48 dp target, so it is pulled out
+        // to line up with the edge of everything under it.
+        if (corner case final corner?)
+          Transform.translate(offset: const Offset(11, 0), child: corner),
       ],
     );
   }
 }
 
-/// The reassurance the rider checks before pocketing the phone.
+/// The ride as a line: what is behind in one row, where the rider is, and every
+/// station still to come.
 ///
-/// A PILL, matching the status chip on Screen 1, since 11 Aug 2026. It used to
-/// be a bare icon and a hard-wrapped two-line label with a `top: 6` nudge
-/// holding it roughly level with the headline. Three things were wrong with
-/// that, and the owner's report was simply "the shield is not perfectly
-/// aligned":
-///
-///   - A 22 px icon centred against two lines of text sits level with the gap
-///     BETWEEN them, so it reads as floating no matter what the padding says.
-///   - The `\n` was hard, so it stacked even where a single line fitted, and it
-///     was the two-line height that made the icon look wrong in the first place.
-///   - With no container it is loose text beside a 46 px green number, which
-///     reads as debris rather than as a badge. This app already had the answer:
-///     Screen 1's chip is a glass pill with a mark and one line of text.
-///
-/// The copy shortened to fit one line. "Wake-up mode active" was 19 characters
-/// and the previous shape existed to wrap it; a pill that wraps is not a pill.
-/// The 5 Aug measurement that drove the old two-line label still stands (a
-/// growing label squeezes the station count into the gutter on a 320 dp phone),
-/// which is why the label ellipsises and the whole pill stays [Flexible]: it
-/// gives way before the headline does, because it is the reassurance and not the
-/// news.
-class _ShieldBadge extends StatelessWidget {
-  const _ShieldBadge({required this.enabled, required this.onChanged});
-
-  final bool enabled;
-  final ValueChanged<bool> onChanged;
-
-  /// 180 ms, the band this app's press feedback already lives in, and the
-  /// band a state change belongs in: past about 300 ms a UI transition stops
-  /// reading as a response and starts reading as a scene change.
-  static const _swap = Duration(milliseconds: 180);
-
-  /// The strong ease-out [Pressable] uses. Flutter's stock curves are too soft
-  /// to read at this length: the movement has to be over almost before it is
-  /// seen.
-  static const _curve = Cubic(0.23, 1, 0.32, 1);
-
-  @override
-  Widget build(BuildContext context) {
-    // Reduced motion takes the MOVEMENT and keeps the colour, which is the
-    // rule the rest of this app follows: a fade still explains the change and
-    // causes nobody motion sickness, and the state must never be conveyed by
-    // animation alone.
-    final reduced = MediaQuery.disableAnimationsOf(context);
-    final duration = reduced ? Duration.zero : _swap;
-
-    return Pressable(
-      key: const Key('wake_toggle'),
-      onTap: () {
-        // ASYMMETRIC ON PURPOSE. The tick is the app's acknowledgement on the
-        // way ON; switching your own alarm OFF is the consequential direction
-        // and gets the heavier one, so the two are told apart through a
-        // pocket.
-        //
-        // THIS DOES NOT BREAK THE VOCABULARY RULE. `HapticFeedback` is the
-        // OS's UI language. The rule that a UI control may not speak the
-        // alarm's vocabulary is about the `vibration` package's own patterns,
-        // which the wake ladder and Pocket Pulse own and nothing else uses.
-        unawaited(
-          enabled
-              ? HapticFeedback.mediumImpact()
-              : HapticFeedback.selectionClick(),
-        );
-        onChanged(!enabled);
-      },
-      child: AnimatedContainer(
-        duration: duration,
-        curve: _curve,
-        constraints: const BoxConstraints(minHeight: 48),
-        alignment: Alignment.center,
-        // GREEN WHEN IT IS SHIELDING, and green is already this palette's word
-        // for a good live state (the located dot, the travelled track). NOT
-        // crimson when off: crimson ends a ride and nothing else, and this
-        // ends no ride, it declines an alarm.
-        decoration: Palette.glassCard(radius: 24).copyWith(
-          border: Border.all(
-            color: enabled
-                ? Palette.dotGreen.withValues(alpha: 0.85)
-                : Palette.hairline,
-            width: enabled ? 1.5 : 1,
-          ),
-        ),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            AnimatedSwitcher(
-              duration: duration,
-              switchInCurve: _curve,
-              switchOutCurve: _curve,
-              // NEVER FROM scale(0). Nothing in the world appears out of
-              // nothing, and a glyph that pops from a point reads as a
-              // glitch rather than as a change of state. 0.85 with a fade is
-              // enough to carry the swap.
-              transitionBuilder: (child, animation) => FadeTransition(
-                opacity: animation,
-                child: ScaleTransition(
-                  scale: Tween<double>(begin: 0.85, end: 1).animate(animation),
-                  child: child,
-                ),
-              ),
-              child: Icon(
-                // The glyph carries the state as well as the words, because
-                // the words are short and a rider checks this at a glance
-                // before pocketing the phone.
-                enabled ? Icons.shield : Icons.shield_outlined,
-                // KEYED, or AnimatedSwitcher cannot tell the two apart: it
-                // compares by widget type and key, and two Icons of the same
-                // type would swap with no transition at all.
-                key: ValueKey(enabled),
-                color: enabled ? Palette.dotGreen : Palette.textDim(0.5),
-                size: 18,
-              ),
-            ),
-            const SizedBox(width: 8),
-            Flexible(
-              child: AnimatedDefaultTextStyle(
-                duration: duration,
-                curve: _curve,
-                style: TextStyle(
-                  fontSize: TypeScale.caption,
-                  color: Palette.textDim(enabled ? 0.85 : 0.5),
-                ),
-                child: Text(
-                  enabled ? 'Wake-up on' : 'Wake-up off',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _ChainCard extends StatelessWidget {
-  const _ChainCard({
-    required this.chain,
+/// THE RIDER'S STOP IS ALWAYS ON SCREEN. On a ride too long for the phone the
+/// stations between scroll and the stop stays at the foot of the line, because
+/// it is the one name this screen exists for.
+class _Chain extends StatelessWidget {
+  const _Chain({
+    required this.stops,
+    required this.color,
     required this.reachedIndex,
     required this.atStation,
     required this.collapsedCount,
   });
 
-  final List<Station> chain;
+  final List<RouteStop> stops;
+  final Color color;
   final int reachedIndex;
   final bool atStation;
   final int collapsedCount;
 
-  /// Behind the rider: the journey's own green, held well under the dots so it
-  /// reads as track rather than as another row of information.
-  static final Color _railTravelled = Palette.dotGreen.withValues(alpha: 0.45);
-
-  /// Still to come.
-  static final Color _railAhead = Palette.textDim(0.18);
-
   @override
   Widget build(BuildContext context) {
-    // Built as descriptions first, then turned into widgets, because the rail
-    // between two dots is a property of the PAIR: a row cannot know what colour
-    // the line below it should be without knowing whether the row under it is
-    // still ahead of the rider.
-    final specs = <({_RowKind kind, String label, bool dimmed})>[];
+    final palette = context.palette;
+    if (stops.isEmpty) return const SizedBox.shrink();
+    Color colorAt(int i) => stops[i.clamp(0, stops.length - 1)].lineId == null
+        ? color
+        : palette.line(stops[i.clamp(0, stops.length - 1)].lineId);
 
-    if (collapsedCount > 0) {
-      specs.add((
-        kind: _RowKind.passed,
-        label: collapsedCount == 1
-            ? '1 station passed'
-            : '$collapsedCount stations passed',
-        dimmed: true,
-      ));
-    }
-
-    // AT A STATION, OR BETWEEN TWO. The 9 Aug ride is why this is two states.
-    //
-    // The screen used to draw the reached station as history and put "You are
-    // here" underneath it, always. So a train standing on the platform at
-    // Vithalwadi told the rider they were somewhere between Vithalwadi and
-    // Ulhasnagar, which they could disprove by looking out of the window. The
-    // owner's report, in his words: while the train is stationary at a station
-    // it should still show you are in Vithalwadi.
-    //
-    // Naming the station IS the position when the rider is in it, so there is
-    // one row, not two. "You are here" only appears when the honest answer is
-    // that there is no station to name.
-    final atNamedStation =
-        atStation && reachedIndex >= 0 && reachedIndex < chain.length;
-
-    if (atNamedStation) {
-      specs.add((
-        kind: _RowKind.here,
-        label: chain[reachedIndex].name,
-        dimmed: false,
-      ));
-    } else {
-      if (reachedIndex >= 0 && reachedIndex < chain.length) {
-        specs.add((
-          kind: _RowKind.passed,
-          label: chain[reachedIndex].name,
-          dimmed: true,
-        ));
-      }
-      specs.add((kind: _RowKind.here, label: 'You are here', dimmed: false));
-    }
-
-    for (var i = reachedIndex + 1; i < chain.length; i++) {
-      final isDestination = i == chain.length - 1;
-      specs.add((
-        kind: isDestination ? _RowKind.destination : _RowKind.ahead,
-        label: isDestination ? '${chain[i].name} (your stop)' : chain[i].name,
-        dimmed: false,
-      ));
-    }
-
-    // THE RAIL. Behind the dots, and it carries the same information the dots
-    // do rather than repeating it: the line the rider has travelled is the
-    // journey's colour, the line still to come is the quiet one. So the whole
-    // card can be read at arm's length without reading a word of it, which is
-    // how it is read on a moving train.
-    final hereIndex = specs.indexWhere((spec) => spec.kind == _RowKind.here);
-    final rows = <Widget>[
-      for (var i = 0; i < specs.length; i++)
-        _ChainRow(
-          kind: specs[i].kind,
-          label: specs[i].label,
-          dimmed: specs[i].dimmed,
-          railAbove: i == 0
-              ? null
-              : (i <= hereIndex ? _railTravelled : _railAhead),
-          railBelow: i == specs.length - 1
-              ? null
-              : (i < hereIndex ? _railTravelled : _railAhead),
+    // AT A STATION, OR BETWEEN TWO. Naming the station IS the position when the
+    // rider is in it, so there is one row, not two. "You are here" only appears
+    // when the honest answer is that there is no station to name. (A train that
+    // stood at Vithalwadi once told the rider they were somewhere past it.)
+    final last = stops.length - 1;
+    final atNamedStation = atStation && reachedIndex >= 0;
+    final allRows = <_Spot>[
+      if (collapsedCount > 0)
+        _Spot(
+          _SpotKind.passed,
+          collapsedCount == 1
+              ? '1 station passed'
+              : '$collapsedCount stations passed',
+          colorAt(0),
+        ),
+      if (atNamedStation)
+        _Spot(
+          _SpotKind.here,
+          stops[reachedIndex.clamp(0, last)].name,
+          colorAt(reachedIndex),
+        )
+      else ...[
+        if (reachedIndex >= 0)
+          _Spot(
+            _SpotKind.passed,
+            stops[reachedIndex.clamp(0, last)].name,
+            colorAt(reachedIndex),
+          ),
+        _Spot(_SpotKind.here, 'You are here', colorAt(reachedIndex)),
+      ],
+      for (var i = reachedIndex + 1; i < last; i++)
+        _Spot(
+          _SpotKind.ahead,
+          stops[i].name,
+          colorAt(i),
+          isChange: stops[i].isChange,
         ),
     ];
+    final arrived = reachedIndex >= last;
+    final scale = MediaQuery.textScalerOf(context).scale(1);
 
-    return Container(
-      decoration: Palette.glassCard(radius: 20),
-      padding: const EdgeInsets.fromLTRB(18, 14, 18, 14),
-      // The bottom edge FADES rather than cutting a row in half. On the 3T a
-      // hard clip against the card border read as a broken row instead of as
-      // more content below, which is the difference between a screen that looks
-      // wrong and one that looks scrollable.
-      child: ShaderMask(
-        shaderCallback: (rect) => const LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [Colors.white, Colors.white, Colors.transparent],
-          stops: [0, 0.88, 1],
-        ).createShader(rect),
-        blendMode: BlendMode.dstIn,
-        child: SingleChildScrollView(
-          // THE SECOND ANIMATED THING, and it earns its place for a different
-          // reason than the count does. Arriving at a station REMOVES a row
-          // (the dimmed name and "You are here" become one named row) and
-          // leaving adds it back, so the whole list below jumps 40 px twice per
-          // station. An element appearing or disappearing with no transition
-          // reads as broken rather than as movement.
-          //
-          // Cheap where it matters: AnimatedSize costs nothing while the height
-          // is unchanged, which on a 45 minute ride is nearly all of it. Still
-          // no pulse, still no stagger, for the reasons in the class comment.
-          child: AnimatedSize(
-            duration: const Duration(milliseconds: 200),
-            curve: const Cubic(0.23, 1, 0.32, 1),
+    return LayoutBuilder(
+      builder: (context, box) {
+        final rowHeight = 36.0 * (scale < 1 ? 1 : scale);
+        final fit = StationFit.of(
+          context,
+          stops.last.name,
+          width: box.maxWidth - 8 - _RowPainter.textX,
+          largest: TypeScale.destination,
+        );
+        final stopHeight = arrived ? 0.0 : fit.height + 14;
+        // Room for hardly anything (a small phone at a large text size): what
+        // has passed goes first, so the rider's own place is always on screen.
+        final cramped = box.maxHeight - stopHeight < rowHeight * 3.5;
+        final rows = cramped
+            ? [...allRows.skipWhile((r) => r.kind == _SpotKind.passed)]
+            : allRows;
+        final fits = rows.length * rowHeight + stopHeight <= box.maxHeight;
+        Widget list = SingleChildScrollView(
+          physics: const ClampingScrollPhysics(),
+          padding: const EdgeInsets.only(left: 8),
+          // Arriving at a station removes a row and leaving adds it back. With
+          // no transition that reads as broken rather than as movement.
+          child: SettleSize(
             alignment: Alignment.topCenter,
             child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: rows,
+              children: [
+                for (final (i, row) in rows.indexed)
+                  _ChainRow(
+                    spot: row,
+                    height: rowHeight,
+                    // The line between two stations belongs to the one the
+                    // train leaves.
+                    above: i == 0 ? null : rows[i - 1],
+                    isLast: i == rows.length - 1 && arrived,
+                  ),
+              ],
             ),
           ),
-        ),
-      ),
+        );
+        if (!fits) {
+          // The foot FADES rather than cutting a name in half, so it reads as
+          // more line and not as a broken row. Its own layer, because the fade
+          // costs an offscreen buffer every time it paints.
+          list = RepaintBoundary(
+            child: ShaderMask(
+              shaderCallback: (rect) => const LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [Colors.white, Colors.white, Colors.transparent],
+                stops: [0, 0.86, 1],
+              ).createShader(rect),
+              blendMode: BlendMode.dstIn,
+              child: list,
+            ),
+          );
+        }
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Flexible(child: list),
+            if (!arrived)
+              Container(
+                height: stopHeight,
+                padding: const EdgeInsets.only(left: 8),
+                child: CustomPaint(
+                  painter: _RowPainter(
+                    kind: _SpotKind.destination,
+                    color: rows.last.color,
+                    ringColor: colorAt(last),
+                    palette: palette,
+                    above: rows.last.color,
+                    aboveDone: false,
+                    centreY: 12 + fit.lineHeight / 2,
+                    below: false,
+                  ),
+                  child: Padding(
+                    padding: const EdgeInsets.only(
+                      left: _RowPainter.textX,
+                      top: 12,
+                    ),
+                    child: Text(
+                      stops.last.name,
+                      semanticsLabel: '${stops.last.name}, your stop',
+                      style: fit.style.copyWith(color: palette.text),
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        );
+      },
     );
   }
 }
 
-enum _RowKind { passed, here, ahead, destination }
+enum _SpotKind { passed, here, ahead, destination }
+
+class _Spot {
+  const _Spot(this.kind, this.label, this.color, {this.isChange = false});
+
+  final _SpotKind kind;
+  final String label;
+  final Color color;
+  final bool isChange;
+}
 
 class _ChainRow extends StatelessWidget {
   const _ChainRow({
-    required this.kind,
-    required this.label,
-    this.dimmed = false,
-    this.railAbove,
-    this.railBelow,
+    required this.spot,
+    required this.height,
+    required this.above,
+    required this.isLast,
   });
 
-  final _RowKind kind;
-  final String label;
-  final bool dimmed;
-
-  /// The rail joining this row's dot to the one above and the one below, or
-  /// null at the two ends of the list where there is nothing to join to.
-  ///
-  /// PASSED BEHIND EACH ROW rather than drawn once down the card, because the
-  /// rows are the only things that know where the dots actually sit. A single
-  /// full-height line would have to guess the first and last dot centres, and
-  /// would run past both into the collapsed summary row and the fade at the
-  /// bottom.
-  final Color? railAbove;
-  final Color? railBelow;
-
-  static const _rowHeight = 40.0;
-
-  /// Half the row, so the two segments meet exactly at the dot's centre.
-  static const _railHalf = _rowHeight / 2;
+  final _Spot spot;
+  final double height;
+  final _Spot? above;
+  final bool isLast;
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
+    final here = spot.kind == _SpotKind.here;
     return SizedBox(
-      // 40, not 44: on a 1080x1920 phone the whole chain plus the wake card and
-      // the End button did not fit, and a rider mid-journey should be able to
-      // see where they are without scrolling for it.
-      height: _rowHeight,
-      child: Row(
+      height: height,
+      child: Stack(
+        clipBehavior: Clip.none,
         children: [
-          SizedBox(
-            width: 26,
-            // HEIGHT IS LOAD-BEARING, and leaving it out drew nothing at all.
-            // A Stack sizes itself to its largest NON-positioned child, which
-            // here is the 22 px dot, so both rail halves were laid out against
-            // 22 px instead of the row's 40 and collapsed to a hairline and to
-            // nothing. Caught by rendering it, not by reading it.
-            height: _rowHeight,
-            // The rail is drawn FIRST so every dot sits on top of it. The
-            // "here" dot carries a 10 px glow, and a line crossing over that
-            // glow reads as a scratch through it.
-            child: Stack(
-              alignment: Alignment.center,
-              children: [
-                if (railAbove != null)
-                  Positioned(
-                    top: 0,
-                    bottom: _railHalf,
-                    child: _rail(railAbove!),
-                  ),
-                if (railBelow != null)
-                  Positioned(
-                    top: _railHalf,
-                    bottom: 0,
-                    child: _rail(railBelow!),
-                  ),
-                _marker(),
-              ],
+          Positioned.fill(
+            child: CustomPaint(
+              painter: _RowPainter(
+                kind: spot.kind,
+                color: spot.color,
+                ringColor: spot.isChange ? palette.text : null,
+                palette: palette,
+                above: above?.color,
+                aboveDone: above != null && above!.kind == _SpotKind.passed,
+                centreY: height / 2,
+                below: !isLast,
+              ),
             ),
           ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Text(
-              label,
-              style: TextStyle(
-                fontSize: TypeScale.body,
-                fontWeight: kind == _RowKind.here
-                    ? FontWeight.w700
-                    : FontWeight.w400,
-                color: dimmed ? Palette.textDim(0.5) : Palette.text,
+          if (here)
+            Positioned(
+              left: _RowPainter.x - 17,
+              top: height / 2 - 17,
+              child: PositionDot(color: spot.color, radius: 8.5, ring: 17),
+            ),
+          Positioned.fill(
+            left: _RowPainter.textX,
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: Text(
+                spot.label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: here ? 19.5 : TypeScale.stop,
+                  height: 1.15,
+                  fontWeight: here ? FontWeight.w700 : FontWeight.w600,
+                  color: spot.kind == _SpotKind.passed
+                      ? palette.textSoft
+                      : palette.text,
+                ),
               ),
             ),
           ),
@@ -704,90 +577,87 @@ class _ChainRow extends StatelessWidget {
       ),
     );
   }
-
-  /// Half of the line between two dots. 2 px, which is thin enough to read as
-  /// track rather than as a border, and it lands on a whole pixel on the 3T's
-  /// 3x density.
-  static Widget _rail(Color color) => Container(width: 2, color: color);
-
-  Widget _marker() => switch (kind) {
-    _RowKind.passed => Container(
-      width: 22,
-      height: 22,
-      decoration: const BoxDecoration(
-        color: Palette.dotGreen,
-        shape: BoxShape.circle,
-      ),
-      child: const Icon(Icons.check, size: 14, color: Palette.text),
-    ),
-    // The glow is the same "live, tracking now" signal the status chip
-    // carries, at the same locked 40%.
-    _RowKind.here => Container(
-      width: 22,
-      height: 22,
-      decoration: BoxDecoration(
-        color: Palette.dotGreen,
-        shape: BoxShape.circle,
-        boxShadow: [
-          BoxShadow(
-            color: Palette.dotGreen.withValues(alpha: 0.4),
-            blurRadius: 10,
-            spreadRadius: 3,
-          ),
-        ],
-      ),
-    ),
-    _RowKind.ahead => Container(
-      width: 20,
-      height: 20,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        border: Border.all(color: Palette.textDim(0.35), width: 1.5),
-      ),
-    ),
-    _RowKind.destination => Container(
-      width: 22,
-      height: 22,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        border: Border.all(color: Palette.text, width: 1.5),
-      ),
-      child: const Icon(Icons.flag, size: 12, color: Palette.text),
-    ),
-  };
 }
 
-/// What the alarm is going to do, stated. NOT a control.
+/// One row's piece of the line, and its stop. What is behind the rider is the
+/// line's full colour, what is ahead is paler, so the ride can be read at arm's
+/// length without reading a word of it.
+class _RowPainter extends CustomPainter {
+  const _RowPainter({
+    required this.kind,
+    required this.color,
+    required this.ringColor,
+    required this.palette,
+    required this.above,
+    required this.aboveDone,
+    required this.centreY,
+    required this.below,
+  });
+
+  static const x = 13.0;
+  static const textX = 40.0;
+
+  final _SpotKind kind;
+  final Color color;
+  final Color? ringColor;
+  final Palette palette;
+  final Color? above;
+  final bool aboveDone;
+  final double centreY;
+  final bool below;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    void rail(double from, double to, Color color, {required bool done}) =>
+        canvas.drawLine(
+          Offset(x, from),
+          Offset(x, to),
+          Paint()
+            ..color = done ? color : palette.ahead(color)
+            ..strokeWidth = done ? 4 : 3,
+        );
+    if (above case final above?) rail(0, centreY, above, done: aboveDone);
+    if (below) {
+      rail(centreY, size.height, color, done: kind == _SpotKind.passed);
+    }
+    if (kind == _SpotKind.here) return;
+    final stop = kind == _SpotKind.destination;
+    final centre = Offset(x, centreY);
+    final radius = stop ? 9.5 : 5.0;
+    canvas
+      ..drawCircle(centre, radius, Paint()..color = palette.ground)
+      ..drawCircle(
+        centre,
+        radius,
+        Paint()
+          ..color =
+              ringColor ??
+              (kind == _SpotKind.passed ? color : palette.ahead(color))
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = stop ? 4 : 2.5,
+      );
+  }
+
+  @override
+  bool shouldRepaint(_RowPainter old) =>
+      old.kind != kind ||
+      old.color != color ||
+      old.ringColor != ringColor ||
+      old.palette != palette ||
+      old.above != above ||
+      old.aboveDone != aboveDone ||
+      old.centreY != centreY ||
+      old.below != below;
+}
+
+/// What is on for this ride, and the way to change it.
 ///
-/// IT WAS A SEGMENTED CONTROL UNTIL 11 AUG 2026, AND IT CHANGED NOTHING. The
-/// class comment on [WakeChoice] has said so since it was written: the ladder
-/// fires on its locked rules and nothing consumes the choice. So the ride screen
-/// carried a prominent control that invited a tap and ignored it, and the owner
-/// found exactly that on the device ("I can't toggle between Only destination
-/// and Last 2 stops"). Two further faults fell out of the same card: the tap
-/// could not redraw the screen at all, because it called setState on a host that
-/// does not rebuild a pushed route, and the label and the toggle competed for
-/// width so the control scaled below the 48 dp floor on a narrow phone.
-///
-/// All three go away by removing the control rather than repairing it, and the
-/// removal is the correct product answer independently: CHOOSING the pre-warning
-/// distance is a Guardian Plus surface by the locked monetization design, where
-/// free gets the pre-warning and Plus sells the choice. It reappears in
-/// Settings when Plus exists, not on the screen a half-asleep rider is holding.
-///
-/// What is left is the thing the rider actually wants at this moment, which is
-/// to know what will happen without having to do anything: a sentence. The
-/// [choice] still drives the wording, so the card cannot drift from the rule in
-/// force, and it is the Phase 3 seam in the same shape [TravelModeScreen.etaLine]
-/// already uses.
-///
-/// THE SENTENCE DRIFTED ANYWAY, WHICH IS WHY IT NOW HAS A GUARD. It said "2
-/// stations before" from the day the control was written until 4 Sep 2026, and
-/// the ladder has always armed one station out. Nothing compared the two, so
-/// nothing failed. wake_copy_guard_test.dart reads the count out of this file
-/// and the offset out of wake_escalation.dart, and fails when they disagree.
-class _WakeCard extends StatelessWidget {
-  const _WakeCard({
+/// EVERY ROW WITH A SWITCH MEANS "YOU MAY CHANGE THIS". The wake row once had
+/// none, and the owner reported that he could not tell the alarm could be
+/// switched at all.
+class _RideControls extends StatelessWidget {
+  const _RideControls({
+    required this.color,
     required this.choice,
     required this.wakeEnabled,
     required this.onWakeEnabled,
@@ -796,21 +666,21 @@ class _WakeCard extends StatelessWidget {
     required this.crowdMode,
     required this.pulseIntervalSeconds,
     required this.onCrowdMode,
+    required this.onOpenSpeed,
   });
 
+  final Color color;
   final WakeChoice choice;
   final bool wakeEnabled;
   final ValueChanged<bool> onWakeEnabled;
   final String destinationName;
 
-  /// How many stations the route holds, origin and destination included. The
-  /// line below is the only thing that reads it, and only to avoid promising
-  /// a station the route does not contain.
+  /// Stations on the ride, origin included.
   final int chainLength;
-
   final bool crowdMode;
   final int? pulseIntervalSeconds;
   final ValueChanged<bool> onCrowdMode;
+  final VoidCallback? onOpenSpeed;
 
   /// THE ROW MUST AGREE WITH THE PILL. On the device the first build of the
   /// toggle showed "Wake-up off" directly above "Wake me up, 2 stations before
@@ -852,113 +722,112 @@ class _WakeCard extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) {
-    return Container(
-      decoration: Palette.glassCard(radius: 20),
-      // 12, not 14. Two two-line rows overflowed a 320 dp phone at text scale
-      // 1.3 by exactly 7 px, measured rather than guessed; four pixels off each
-      // end of the card and four off the divider clears it with room, and
-      // nothing on any larger phone can tell the difference. The one-line
-      // version that also cleared it was rejected on the 3T: it truncated all
-      // three labels ("2 stations befo...", "Pocket P...", "Every 3 mi...").
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          // BOTH ROWS OFFER NOW, changed 16 Sep 2026 on the owner's report
-          // that he could not tell the alarm could be switched at all.
-          //
-          // IT USED TO READ "ROW ONE STATES, ROW TWO OFFERS": the wake row was
-          // deliberately a sentence with no control, and the real toggle was
-          // the pill up beside the headline. That decision taught the rider
-          // the opposite of the truth. A row with a switch is this screen's
-          // word for "you may change this", and the Pocket Pulse row directly
-          // below has one, so the wake row having none said the alarm was not
-          // yours to change. The one control on this screen the product exists
-          // for was the hardest one to find.
-          //
-          // The pill stays, as the at-a-glance state and a second door, the
-          // same way the wake ack answers from both the screen and the
-          // notification.
-          _CardRow(
-            icon: wakeEnabled
-                ? Icons.notifications
-                : Icons.notifications_off_outlined,
-            title: 'Wake me up',
-            detail: _line,
-            trailing: PulseSwitch(
-              key: const Key('wake_switch'),
-              value: wakeEnabled,
-              onChanged: onWakeEnabled,
-            ),
-            // The whole row is the target, for the reason the pulse row gives:
-            // a rider on a moving train is aiming with a thumb at a 40 px
-            // control.
-            onTap: () => onWakeEnabled(!wakeEnabled),
-          ),
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 8),
-            child: Divider(height: 1, thickness: 1, color: Color(0x14FFFFFF)),
-          ),
-          _CardRow(
-            icon: Icons.vibration,
-            title: 'Pocket Pulse',
-            detail: _pulseLine,
-            // NOT Material's Switch. It drew an INDIGO thumb on the 3T, which
-            // is stock Android bleeding into a locked palette, and recolouring
-            // it would have fixed only the visible half: it also gives nothing
-            // on touch-down, runs a fixed-duration curve rather than a spring,
-            // and cannot be grabbed mid-flight. See [PulseSwitch].
-            trailing: PulseSwitch(
-              key: const Key('pulse_switch'),
-              value: crowdMode,
-              onChanged: onCrowdMode,
-            ),
-            // The whole row is the target, not just the switch. A rider on a
-            // moving train is aiming with a thumb at a 40 px control.
-            onTap: () => onCrowdMode(!crowdMode),
-          ),
-        ],
+  Widget build(BuildContext context) => Column(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      _ControlRow(
+        title: 'Wake me up',
+        detail: _line,
+        trailing: PulseSwitch(
+          key: const Key('wake_switch'),
+          value: wakeEnabled,
+          onChanged: onWakeEnabled,
+          line: color,
+        ),
+        // The whole row is the target: a rider on a moving train is aiming with
+        // a thumb.
+        onTap: () => onWakeEnabled(!wakeEnabled),
       ),
-    );
-  }
+      _ControlRow(
+        title: 'Pocket Pulse',
+        detail: _pulseLine,
+        trailing: PulseSwitch(
+          key: const Key('pulse_switch'),
+          value: crowdMode,
+          onChanged: onCrowdMode,
+          line: color,
+        ),
+        onTap: () => onCrowdMode(!crowdMode),
+      ),
+      if (onOpenSpeed case final open?)
+        _ControlRow(
+          key: const Key('open_speed'),
+          title: 'Speed',
+          trailing: Transform.translate(
+            offset: const Offset(-1, 0),
+            child: AppIcon(
+              AppGlyph.forward,
+              size: 22,
+              color: context.palette.textSoft,
+            ),
+          ),
+          onTap: open,
+        ),
+    ],
+  );
 }
 
-/// The way into the speed screen, and the only new thing on Screen 4.
-///
-/// IT SHOWS NO NUMBER, deliberately. A live reading here would rebuild Screen 4
-/// on every fix, about once a second, for the whole ride. This screen is held
-/// in a pocket for 45 minutes and the rule about motion on it exists for that
-/// reason. So the row is a door, and the number lives behind it, on a surface
-/// that is only ever drawn while somebody is looking at it.
-class _SpeedEntry extends StatelessWidget {
-  const _SpeedEntry({required this.onTap});
+class _ControlRow extends StatelessWidget {
+  const _ControlRow({
+    super.key,
+    required this.title,
+    required this.trailing,
+    required this.onTap,
+    this.detail,
+  });
 
+  final String title;
+  final String? detail;
+  final Widget trailing;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
     return PressableRow(
-      key: const Key('open_speed'),
       onTap: onTap,
+      radius: 0,
       child: Container(
-        decoration: Palette.glassCard(radius: 20),
-        padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+        constraints: BoxConstraints(minHeight: detail == null ? 48 : 54),
+        decoration: BoxDecoration(
+          border: Border(top: BorderSide(color: palette.hairline)),
+        ),
         child: Row(
           children: [
-            Icon(Icons.speed, size: 20, color: Palette.textDim(0.75)),
-            const SizedBox(width: 12),
-            const Expanded(
-              child: Text(
-                'Speed',
-                style: TextStyle(
-                  fontSize: TypeScale.bodyLarge,
-                  fontWeight: FontWeight.w600,
-                  color: Palette.text,
-                ),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: TypeScale.button,
+                      height: 1.15,
+                      fontWeight: FontWeight.w600,
+                      color: palette.text,
+                    ),
+                  ),
+                  if (detail case final detail?)
+                    Text(
+                      detail,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: TypeScale.small,
+                        height: 1.15,
+                        fontWeight: FontWeight.w600,
+                        color: palette.textSoft,
+                      ),
+                    ),
+                ],
               ),
             ),
-            Icon(Icons.chevron_right, size: 20, color: Palette.textDim(0.4)),
+            const SizedBox(width: 10),
+            // The control is drawn 52 wide in the middle of a wider target.
+            Transform.translate(offset: const Offset(6, 0), child: trailing),
           ],
         ),
       ),
@@ -966,76 +835,16 @@ class _SpeedEntry extends StatelessWidget {
   }
 }
 
-/// One row of [_WakeCard]. Shared so the two rows cannot drift into two
-/// different-looking things, which is what happens when a control is added to
-/// a card months after the row above it was designed.
-class _CardRow extends StatelessWidget {
-  const _CardRow({
-    required this.icon,
-    required this.title,
-    required this.detail,
-    this.trailing,
-    this.onTap,
-  });
-
-  final IconData icon;
-  final String title;
-  final String detail;
-  final Widget? trailing;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final row = Row(
-      children: [
-        Icon(icon, color: Palette.text, size: 24),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Text(
-                title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  fontSize: TypeScale.body,
-                  fontWeight: FontWeight.w700,
-                  color: Palette.text,
-                ),
-              ),
-              Text(
-                detail,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: TypeScale.label,
-                  color: Palette.textDim(0.7),
-                ),
-              ),
-            ],
-          ),
-        ),
-        ?trailing,
-      ],
-    );
-
-    if (onTap == null) return row;
-    return PressableRow(onTap: onTap!, child: row);
-  }
-}
-
-class _EndJourneyButton extends StatefulWidget {
-  const _EndJourneyButton({required this.onConfirmed});
+class EndJourneyButton extends StatefulWidget {
+  const EndJourneyButton({super.key, required this.onConfirmed});
 
   final VoidCallback onConfirmed;
 
   @override
-  State<_EndJourneyButton> createState() => _EndJourneyButtonState();
+  State<EndJourneyButton> createState() => _EndJourneyButtonState();
 }
 
-class _EndJourneyButtonState extends State<_EndJourneyButton> {
+class _EndJourneyButtonState extends State<EndJourneyButton> {
   static const _holdDuration = Duration(milliseconds: 1200);
 
   bool _held = false;
@@ -1071,68 +880,97 @@ class _EndJourneyButtonState extends State<_EndJourneyButton> {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
     final reduced = MediaQuery.disableAnimationsOf(context);
-
-    return GestureDetector(
-      key: const Key('end_journey'),
-      behavior: HitTestBehavior.opaque,
-      onTapDown: (_) => _setHeld(true),
-      onTapUp: (_) => _setHeld(false),
-      onTapCancel: () => _setHeld(false),
-      child: Stack(
+    Widget face(Color fill, Color ink) => Container(
+      constraints: const BoxConstraints(minHeight: 56),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+      color: fill,
+      alignment: Alignment.center,
+      child: Wrap(
+        alignment: WrapAlignment.center,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        spacing: 9,
         children: [
-          Container(
-            height: 82,
-            decoration: BoxDecoration(
-              color: Palette.crimson,
-              borderRadius: BorderRadius.circular(18),
+          Text(
+            'End journey',
+            style: TextStyle(
+              fontSize: TypeScale.button,
+              fontWeight: FontWeight.w700,
+              color: ink,
             ),
           ),
-          // The fill that grows while held. Slow on the way in because the
-          // rider is deciding, instant on release because the system is only
-          // answering. Under reduced motion it does not travel at all.
-          Positioned.fill(
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(18),
-              child: AnimatedFractionallySizedBox(
-                duration: _held && !reduced
-                    ? _holdDuration
-                    : const Duration(milliseconds: 200),
-                curve: _held ? Curves.linear : Curves.easeOut,
-                alignment: Alignment.centerLeft,
-                widthFactor: _held && !reduced ? 1 : 0,
-                heightFactor: 1,
-                child: ColoredBox(color: Palette.textDim(0.12)),
-              ),
-            ),
-          ),
-          SizedBox(
-            height: 82,
-            child: Center(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Text(
-                    'End journey',
-                    style: TextStyle(
-                      fontSize: TypeScale.heading,
-                      fontWeight: FontWeight.w700,
-                      color: Palette.text,
-                    ),
-                  ),
-                  Text(
-                    'hold to confirm',
-                    style: TextStyle(
-                      fontSize: TypeScale.caption,
-                      color: Palette.textDim(0.8),
-                    ),
-                  ),
-                ],
-              ),
+          Text(
+            'hold to confirm',
+            style: TextStyle(
+              fontSize: TypeScale.small,
+              fontWeight: FontWeight.w600,
+              color: ink,
             ),
           ),
         ],
       ),
     );
+
+    return Semantics(
+      button: true,
+      label: 'End journey',
+      hint: 'Double tap and hold to confirm',
+      // A screen reader's own hold arrives here rather than as a finger down.
+      onLongPress: widget.onConfirmed,
+      excludeSemantics: true,
+      child: GestureDetector(
+        key: const Key('end_journey'),
+        behavior: HitTestBehavior.opaque,
+        onTapDown: (_) => _setHeld(true),
+        onTapUp: (_) => _setHeld(false),
+        onTapCancel: () => _setHeld(false),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(16),
+          // Pale red at rest, and the full crimson runs across it while it is
+          // held. Slow on the way in because the rider is deciding, quick on
+          // release because the system is only answering.
+          // The biggest text sizes stop at 1.4 here: the button is the only
+          // thing on the screen this shape and colour, and the room it would
+          // take is the rider's own place on the line.
+          child: MediaQuery.withClampedTextScaling(
+            maxScaleFactor: 1.4,
+            child: Stack(
+              children: [
+                face(palette.crimsonSoft, palette.onCrimsonSoft),
+                Positioned.fill(
+                  child: TweenAnimationBuilder<double>(
+                    tween: Tween(end: _held ? 1 : 0),
+                    duration: reduced
+                        ? Duration.zero
+                        : _held
+                        ? _holdDuration
+                        : const Duration(milliseconds: 200),
+                    curve: _held ? Curves.linear : Motion.easeOut,
+                    builder: (context, share, child) =>
+                        ClipRect(clipper: _FromLeft(share), child: child),
+                    child: face(Palette.crimson, Palette.onCrimson),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
   }
+}
+
+/// The left [share] of a box.
+class _FromLeft extends CustomClipper<Rect> {
+  const _FromLeft(this.share);
+
+  final double share;
+
+  @override
+  Rect getClip(Size size) =>
+      Rect.fromLTWH(0, 0, size.width * share, size.height);
+
+  @override
+  bool shouldReclip(_FromLeft old) => old.share != share;
 }

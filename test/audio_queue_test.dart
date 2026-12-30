@@ -73,12 +73,16 @@ void main() {
     await Future<void>.delayed(Duration.zero);
     await Future<void>.delayed(Duration.zero);
 
-    expect(
-      order,
-      ['playing', 'WAKE', 'passed1', 'passed2', 'passed3', 'passed4',
-       'passed5', 'passed6'],
-      reason: 'the wake line must be the next thing the rider hears',
-    );
+    expect(order, [
+      'playing',
+      'WAKE',
+      'passed1',
+      'passed2',
+      'passed3',
+      'passed4',
+      'passed5',
+      'passed6',
+    ], reason: 'the wake line must be the next thing the rider hears');
   });
 
   test('BUT IT NEVER CUTS INTO A LINE ALREADY SPEAKING', () async {
@@ -118,6 +122,21 @@ void main() {
     expect(order, ['playing', 'checkIn', 'rung', 'passed']);
   });
 
+  test('A JOB THAT NEVER ENDS DOES NOT EITHER', () async {
+    final log = <String>[];
+    final queue = AudioQueue(
+      onLog: log.add,
+      longestJob: const Duration(milliseconds: 20),
+    );
+    unawaited(queue.add(() => Completer<void>().future));
+    var spoken = false;
+    await queue
+        .add(() async => spoken = true, urgent: true)
+        .timeout(const Duration(seconds: 2));
+    expect(spoken, isTrue);
+    expect(log.join(), contains('moves on'));
+  });
+
   test('A FAILED JOB DOES NOT SILENCE THE REST OF THE RIDE', () async {
     // The old future chain carried a `catchError` for exactly this: one
     // rejected future poisoned every announcement queued behind it. A failed
@@ -143,38 +162,42 @@ void main() {
     );
   });
 
-  test('add() returns when THAT line is done, not when the queue empties',
-      () async {
-    final queue = AudioQueue();
-    final slow = Completer<void>();
-    var mineDone = false;
-    unawaited(queue.add(() async => slow.future));
-    final mine = queue.add(() async {}).then((_) => mineDone = true);
-    final tail = Completer<void>();
-    unawaited(queue.add(() async => tail.future));
+  test(
+    'add() returns when THAT line is done, not when the queue empties',
+    () async {
+      final queue = AudioQueue();
+      final slow = Completer<void>();
+      var mineDone = false;
+      unawaited(queue.add(() async => slow.future));
+      final mine = queue.add(() async {}).then((_) => mineDone = true);
+      final tail = Completer<void>();
+      unawaited(queue.add(() async => tail.future));
 
-    slow.complete();
-    await mine;
-    expect(mineDone, isTrue);
-    expect(queue.isBusy, isTrue, reason: 'the tail job is still running');
-    tail.complete();
-  });
+      slow.complete();
+      await mine;
+      expect(mineDone, isTrue);
+      expect(queue.isBusy, isTrue, reason: 'the tail job is still running');
+      tail.complete();
+    },
+  );
 
-  test('the queue reports what is waiting and whether it is speaking',
-      () async {
-    final queue = AudioQueue();
-    expect(queue.isBusy, isFalse);
-    expect(queue.waiting, 0);
+  test(
+    'the queue reports what is waiting and whether it is speaking',
+    () async {
+      final queue = AudioQueue();
+      expect(queue.isBusy, isFalse);
+      expect(queue.waiting, 0);
 
-    final gate = Completer<void>();
-    unawaited(queue.add(() async => gate.future));
-    unawaited(queue.add(() async {}));
-    await Future<void>.delayed(Duration.zero);
+      final gate = Completer<void>();
+      unawaited(queue.add(() async => gate.future));
+      unawaited(queue.add(() async {}));
+      await Future<void>.delayed(Duration.zero);
 
-    expect(queue.isBusy, isTrue);
-    expect(queue.waiting, 1, reason: 'the running job is not a waiting one');
-    gate.complete();
-    await Future<void>.delayed(Duration.zero);
-    expect(queue.waiting, 0);
-  });
+      expect(queue.isBusy, isTrue);
+      expect(queue.waiting, 1, reason: 'the running job is not a waiting one');
+      gate.complete();
+      await Future<void>.delayed(Duration.zero);
+      expect(queue.waiting, 0);
+    },
+  );
 }

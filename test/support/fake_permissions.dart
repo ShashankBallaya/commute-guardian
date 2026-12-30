@@ -45,12 +45,6 @@ class FakePermissions implements PermissionsGateway {
   }
 
   @override
-  Future<bool> requestAlways() async {
-    asked.add('always');
-    return alwaysGranted;
-  }
-
-  @override
   Future<bool> requestNotifications() async {
     asked.add('notifications');
     return notificationsGranted;
@@ -61,9 +55,6 @@ class FakePermissions implements PermissionsGateway {
     asked.add('openSettings');
     return settingsPageOpens;
   }
-
-  @override
-  Future<bool> hasWhileInUse() async => whileInUseGranted;
 
   @override
   Future<bool> hasAlways() async => alwaysGranted;

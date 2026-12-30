@@ -57,6 +57,17 @@ Future<AppDatabase> _pumpProductStack(
 }
 
 void main() {
+  // Reduced motion: the rider's dot breathes for as long as it is on screen, so
+  // pumpAndSettle would never find a quiet frame.
+  setUp(() {
+    final dispatcher =
+        TestWidgetsFlutterBinding.ensureInitialized().platformDispatcher;
+    dispatcher.accessibilityFeaturesTestValue = const FakeAccessibilityFeatures(
+      disableAnimations: true,
+    );
+    addTearDown(dispatcher.clearAccessibilityFeaturesTestValue);
+  });
+
   testWidgets('a running ride puts Screen 4 on the product stack', (
     tester,
   ) async {

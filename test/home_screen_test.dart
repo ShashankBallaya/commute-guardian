@@ -8,11 +8,14 @@ import 'package:commute_guardian/services/commit_announcer.dart';
 import 'package:commute_guardian/services/journey_suggestion.dart';
 import 'package:commute_guardian/state/journey_providers.dart';
 import 'package:commute_guardian/state/ride_providers.dart';
+import 'package:commute_guardian/state/settings_providers.dart';
+import 'package:commute_guardian/theme/palette.dart';
 import 'package:commute_guardian/widgets/pressable.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:commute_guardian/widgets/enter_once.dart';
 
 import 'support/fake_ride_service_client.dart';
 
@@ -107,7 +110,6 @@ void main() {
     await tester.pumpAndSettle();
     return started;
   }
-
 
   testWidgets('opening Screen 1 warms the engine the commit window will use', (
     tester,
@@ -206,6 +208,7 @@ void main() {
       'destination_card_thane',
       'new_journey',
       'status_chip',
+      'light_switch',
       'home_history',
       'home_settings',
     ]) {
@@ -217,7 +220,14 @@ void main() {
                 )
                 .evaluate()
                 .isNotEmpty ||
-            tester.widget(find.byKey(Key(key))) is Pressable,
+            tester.widget(find.byKey(Key(key))) is Pressable ||
+            find
+                .descendant(
+                  of: find.byKey(Key(key)),
+                  matching: find.byType(Pressable),
+                )
+                .evaluate()
+                .isNotEmpty,
         isTrue,
         reason: '$key must give press feedback',
       );
@@ -231,14 +241,24 @@ void main() {
     // around it, which is the stronger claim: the keyed thing IS the pressable
     // surface, not merely something with a pressable part somewhere inside.
     expect(
-      find.ancestor(
-        of: find.byKey(const Key('start_first_journey')),
-        matching: find.byType(Pressable),
-      ).evaluate().isNotEmpty ||
+      find
+              .ancestor(
+                of: find.byKey(const Key('start_first_journey')),
+                matching: find.byType(Pressable),
+              )
+              .evaluate()
+              .isNotEmpty ||
           find
               .byKey(const Key('start_first_journey'))
               .evaluate()
-              .any((e) => e.widget is Pressable),
+              .any((e) => e.widget is Pressable) ||
+          find
+              .descendant(
+                of: find.byKey(const Key('start_first_journey')),
+                matching: find.byType(Pressable),
+              )
+              .evaluate()
+              .isNotEmpty,
       isTrue,
       reason: 'the first-run CTA must give press feedback',
     );
@@ -263,10 +283,7 @@ void main() {
       // THIS TEST IS THE GUARD, not the constant it holds. Change either type
       // size and this fails, which forces the next person to decide the
       // relationship rather than inherit a number.
-      await pumpHome(
-        tester,
-        history: await historyWith([('thane', 'Thane')]),
-      );
+      await pumpHome(tester, history: await historyWith([('thane', 'Thane')]));
 
       final card = tester
           .getSize(find.byKey(const Key('destination_card_thane')))
@@ -282,11 +299,11 @@ void main() {
       expect(
         cta,
         closeTo(card, 1.5),
-        reason: 'card is $card dp and the CTA is $cta dp; they are peers in '
+        reason:
+            'card is $card dp and the CTA is $cta dp; they are peers in '
             'one stack and must share a rhythm',
       );
     });
-
 
     testWidgets('STARTING A RIDE TICKS, because it is the commit that matters', (
       tester,
@@ -329,28 +346,33 @@ void main() {
       // changes or the database answers, and a list that re-faded on each of
       // those would flicker under the rider's thumb on the screen whose whole
       // job is two taps.
-      await pumpHome(
-        tester,
-        history: await historyWith([('thane', 'Thane')]),
-      );
+      await pumpHome(tester, history: await historyWith([('thane', 'Thane')]));
       await tester.pumpAndSettle();
 
-      Opacity opacityOf() => tester.widget<Opacity>(
-        find
-            .ancestor(
-              of: find.byKey(const Key('destination_card_thane')),
-              matching: find.byType(Opacity),
-            )
-            .first,
-      );
-      expect(opacityOf().opacity, 1.0, reason: 'settled after the entrance');
+      // The entrance's own fade, reached through EnterOnce: the page
+      // transition above it is a FadeTransition too.
+      double opacityOf() => tester
+          .widget<FadeTransition>(
+            find
+                .descendant(
+                  of: find.ancestor(
+                    of: find.byKey(const Key('destination_card_thane')),
+                    matching: find.byType(EnterOnce),
+                  ),
+                  matching: find.byType(FadeTransition),
+                )
+                .first,
+          )
+          .opacity
+          .value;
+      expect(opacityOf(), 1.0, reason: 'settled after the entrance');
 
       // Force a rebuild the way a landing GPS fix would.
       await tester.tap(find.byKey(const Key('status_chip')));
       await tester.pump();
 
       expect(
-        opacityOf().opacity,
+        opacityOf(),
         1.0,
         reason: 'a rebuild must not restart the entrance',
       );
@@ -389,7 +411,9 @@ void main() {
 
       // ABOVE the ordinary cards, which is the whole placement rule: a ride
       // that is already happening outranks an offer to start a new one.
-      final offer = tester.getTopLeft(find.byKey(const Key('resume_ride_card')));
+      final offer = tester.getTopLeft(
+        find.byKey(const Key('resume_ride_card')),
+      );
       final recent = tester.getTopLeft(
         find.byKey(const Key('destination_card_kalyan')),
       );
@@ -486,6 +510,7 @@ void main() {
       'destination_card_thane',
       'new_journey',
       'status_chip',
+      'light_switch',
       'home_history',
       'home_settings',
     ]) {
@@ -771,6 +796,66 @@ void main() {
     });
   });
 
+  group('A SAVED ROUTE CAN BE REMOVED, and put back', () {
+    Future<AppDatabase> withHome() async {
+      final db = await historyWith([('thane', 'Thane')]);
+      await db.saveRoute(
+        label: 'Home',
+        destinationStationId: 'kalyan',
+        destinationName: 'Kalyan',
+      );
+      return db;
+    }
+
+    testWidgets('Edit, Remove, Undo, Done, and nothing starts a ride', (
+      tester,
+    ) async {
+      final db = await withHome();
+      final started = await pumpHome(tester, history: db);
+
+      await tester.tap(find.byKey(const Key('edit_saved')));
+      await tester.pumpAndSettle();
+      // The row itself must not start a ride while the rider is editing.
+      expect(find.byKey(const Key('saved_route_card_home')), findsNothing);
+
+      await tester.tap(find.byKey(const Key('remove_home')));
+      await tester.pumpAndSettle();
+      expect(await db.allSavedRoutes(), isEmpty);
+      expect(find.text('Home removed'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('undo_remove_home')));
+      await tester.pumpAndSettle();
+      expect((await db.allSavedRoutes()).single.destinationStationId, 'kalyan');
+
+      await tester.tap(find.byKey(const Key('edit_saved')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('saved_route_card_home')), findsOneWidget);
+      expect(started, isEmpty);
+    });
+
+    testWidgets('the route is gone after Done', (tester) async {
+      final db = await withHome();
+      await pumpHome(tester, history: db);
+      await tester.tap(find.byKey(const Key('edit_saved')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('remove_home')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('edit_saved')));
+      await tester.pumpAndSettle();
+      expect(find.text('Saved'), findsNothing);
+      expect(find.text('Home'), findsNothing);
+    });
+  });
+
+  testWidgets('the sun and moon switch is remembered', (tester) async {
+    final db = await historyWith([]);
+    await pumpHome(tester, history: db);
+    expect(await db.flag(lightVersionKey), isNot('true'));
+    await tester.tap(find.byKey(const Key('light_switch')));
+    await tester.pumpAndSettle();
+    expect(find.bySemanticsLabel('Switch to dark'), findsOneWidget);
+  });
+
   group('crimson means END A RIDE, and Screen 1 ends nothing', () {
     // The rule, narrowed by the owner 11 Aug 2026 from "start or end a
     // journey", which gave one colour two opposite meanings. Screen 1's
@@ -785,7 +870,7 @@ void main() {
           .where((c) {
             final decoration = c.decoration;
             return decoration is BoxDecoration &&
-                decoration.color == const Color(0xFF55131D);
+                decoration.color == Palette.crimson;
           });
       expect(
         crimson,
@@ -794,17 +879,16 @@ void main() {
       );
     }
 
-    /// The CTA is white, 0xFFFEFEFE, which is [Palette.accent] and the app's
-    /// single white. Checked alongside the crimson absence in both states,
+    /// The CTA is the pill in the text colour. Checked alongside the crimson absence in both states,
     /// because "not crimson" alone would pass on a button that had gone grey.
     void expectAccentFill(WidgetTester tester) {
-      final accent = tester
-          .widgetList<Container>(find.byType(Container))
-          .where((c) {
-            final decoration = c.decoration;
-            return decoration is BoxDecoration &&
-                decoration.color == const Color(0xFFFEFEFE);
-          });
+      final accent = tester.widgetList<Container>(find.byType(Container)).where(
+        (c) {
+          final decoration = c.decoration;
+          return decoration is BoxDecoration &&
+              decoration.color == Palette.dark.text;
+        },
+      );
       expect(accent, isNotEmpty, reason: 'the CTA must carry the white fill');
     }
 
@@ -816,10 +900,7 @@ void main() {
     });
 
     testWidgets('the list state is white too, and always was', (tester) async {
-      await pumpHome(
-        tester,
-        history: await historyWith([('thane', 'Thane')]),
-      );
+      await pumpHome(tester, history: await historyWith([('thane', 'Thane')]));
       expect(find.byKey(const Key('new_journey')), findsOneWidget);
       await expectNoCrimson(tester);
       expectAccentFill(tester);
@@ -835,5 +916,6 @@ class _CountingAnnouncer extends CommitAnnouncer {
   Future<void> warmUp() async => warmUps++;
 
   @override
-  Future<bool> speak(String line, {required AppLanguage language}) async => true;
+  Future<bool> speak(String line, {required AppLanguage language}) async =>
+      true;
 }

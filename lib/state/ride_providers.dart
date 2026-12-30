@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data/app_database.dart';
+import '../services/arrival_estimate.dart';
 import '../services/ride_resume.dart';
 import '../services/relaunch_lifeline.dart';
 import '../services/ride_service_client.dart';
@@ -194,6 +195,30 @@ class LiveRideNotifier extends AsyncNotifier<LiveRide?> {
   }
 }
 
+/// The minutes left to the rider's stop, or null when the service has nothing
+/// honest to say. Its own provider because [LiveRide] may only hold what the
+/// store can answer for, and this is allowed to be missing after a restart.
+class ArrivalNotifier extends Notifier<ArrivalRange?> {
+  @override
+  ArrivalRange? build() {
+    final subscription = ref.watch(rideServiceClientProvider).events.listen((
+      event,
+    ) {
+      if (event is ArrivalEstimated) state = event.range;
+      if (event is RideEndedByService) state = null;
+    });
+    ref.onDispose(subscription.cancel);
+    return null;
+  }
+
+  /// A new ride starts with nothing known.
+  void reset() => state = null;
+}
+
+final arrivalProvider = NotifierProvider<ArrivalNotifier, ArrivalRange?>(
+  ArrivalNotifier.new,
+);
+
 final liveRideProvider = AsyncNotifierProvider<LiveRideNotifier, LiveRide?>(
   LiveRideNotifier.new,
 );
@@ -278,6 +303,7 @@ class RideAlerts {
     this.wakeLadderLive = false,
     this.wakeRung = 0,
     this.wakeClimbing = true,
+    this.wakeStationId,
     this.windDownLive = false,
     this.windDownEndsAt,
     this.windDownWindow = WindDown.countdown,
@@ -292,6 +318,10 @@ class RideAlerts {
   /// guessed: a ladder climbing 1 to 3 never changes [wakeLadderLive].
   final int wakeRung;
   final bool wakeClimbing;
+
+  /// The station the ladder is ringing for. Null when it is not known, and the
+  /// destination is then the honest guess.
+  final String? wakeStationId;
 
   /// The post-arrival auto-off countdown is running.
   final bool windDownLive;
@@ -336,6 +366,7 @@ class RideAlertsNotifier extends Notifier<RideAlerts> {
         wakeClimbing: state.wakeLadderLive
             ? state.wakeClimbing
             : persisted.wakeClimbing,
+        wakeStationId: state.wakeStationId ?? persisted.wakeStationId,
         windDownLive: state.windDownLive || persisted.windDownLive,
         // The event, if one arrived while the read was in flight, is fresher.
         windDownEndsAt: state.windDownEndsAt ?? persisted.windDownEndsAt,
@@ -377,6 +408,7 @@ class RideAlertsNotifier extends Notifier<RideAlerts> {
         wakeLadderLive: persisted.wakeLadderLive,
         wakeRung: persisted.wakeRung,
         wakeClimbing: persisted.wakeClimbing,
+        wakeStationId: persisted.wakeStationId,
         windDownLive: persisted.windDownLive,
         windDownEndsAt: persisted.windDownEndsAt,
         windDownWindow: persisted.windDownWindow,
@@ -394,11 +426,17 @@ class RideAlertsNotifier extends Notifier<RideAlerts> {
 
   void _onEvent(ServiceEvent event) {
     switch (event) {
-      case WakeLadderChanged(:final live, :final rung, :final climbing):
+      case WakeLadderChanged(
+        :final live,
+        :final rung,
+        :final climbing,
+        :final stationId,
+      ):
         state = RideAlerts(
           wakeLadderLive: live,
           wakeRung: rung,
           wakeClimbing: climbing,
+          wakeStationId: stationId ?? (live ? state.wakeStationId : null),
           windDownLive: state.windDownLive,
           windDownEndsAt: state.windDownEndsAt,
           windDownWindow: state.windDownWindow,
@@ -422,6 +460,7 @@ class RideAlertsNotifier extends Notifier<RideAlerts> {
           wakeLadderLive: state.wakeLadderLive,
           wakeRung: state.wakeRung,
           wakeClimbing: state.wakeClimbing,
+          wakeStationId: state.wakeStationId,
           windDownLive: live,
           windDownEndsAt: endsAt,
           windDownWindow: window,
@@ -435,6 +474,7 @@ class RideAlertsNotifier extends Notifier<RideAlerts> {
       case ServiceLogged():
       case RideEndedByService():
       case ServiceFix():
+      case ArrivalEstimated():
       case RideProgressed():
       case DestinationReached():
       case AlightingAt():
@@ -457,7 +497,20 @@ class RideAlertsNotifier extends Notifier<RideAlerts> {
   /// Raises the media volume while an alarm is live and puts it back after.
   /// See the note at [WakeLadderChanged]. iOS (media) and, since 13 Oct 2026,
   /// Android (the alarm stream); the platform gate lives in the client.
-  Future<void> _followAlarmVolume(bool live) async {
+  ///
+  /// ONE AT A TIME, IN ORDER. The raise can take two seconds to answer, and a
+  /// rider who is awake answers the alarm in one. The restore then found
+  /// nothing remembered, the raise landed after it, and the phone was left at
+  /// a volume its owner never chose (29 Dec 2026).
+  Future<void> _followAlarmVolume(bool live) => _volumeWork = _volumeWork
+      .then((_) => _moveAlarmVolume(live))
+      .catchError((Object _) {
+        // A platform that refused. The ladder sounds at the rider's volume.
+      });
+
+  Future<void> _volumeWork = Future<void>.value();
+
+  Future<void> _moveAlarmVolume(bool live) async {
     final client = ref.read(rideServiceClientProvider);
     if (live) {
       // A ladder re-arming after a call must not overwrite the rider's real

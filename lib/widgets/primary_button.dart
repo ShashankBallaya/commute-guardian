@@ -15,7 +15,7 @@ import 'pressable.dart';
 /// WHY THE PRIMARY IS WHITE AND NOT CRIMSON. Crimson means start or end a
 /// JOURNEY, and nothing else may wear it. White means the primary action of the
 /// screen in front of you, which is a different claim: on Screen 3 it starts
-/// the ride, on Screen 1 it opens the picker. See [Palette.accent].
+/// the ride, on Screen 1 it opens the picker.
 ///
 /// TAP, NEVER A DRAG, and that was argued rather than assumed (11 Aug 2026).
 /// The debug screen used to start rides with a slide, on the reasoning that
@@ -68,20 +68,10 @@ class PrimaryButton extends StatelessWidget {
     final body = Container(
       decoration: filled
           ? BoxDecoration(
-              color: enabled ? Palette.accent : Palette.textDim(0.25),
+              color: enabled ? context.palette.text : context.palette.textFaint,
               borderRadius: BorderRadius.circular(radius),
-              // No hairline on an opaque fill. A hairline exists to lift a
-              // near-invisible glass surface off the ground and only muddies
-              // the edge of a solid one.
-              boxShadow: const [
-                BoxShadow(
-                  color: Palette.shadow,
-                  blurRadius: 24,
-                  offset: Offset(0, 8),
-                ),
-              ],
             )
-          : Palette.glassCard(radius: radius),
+          : context.palette.card(radius: radius),
       padding: EdgeInsets.symmetric(vertical: verticalPadding),
       child: Center(
         child: Text(
@@ -90,8 +80,8 @@ class PrimaryButton extends StatelessWidget {
             fontSize: fontSize,
             fontWeight: FontWeight.w600,
             color: filled
-                ? (enabled ? Palette.onAccent : Palette.ground)
-                : Palette.textDim(enabled ? 0.85 : 0.35),
+                ? (enabled ? context.palette.onFill : context.palette.ground)
+                : (enabled ? context.palette.text : context.palette.textFaint),
           ),
         ),
       ),

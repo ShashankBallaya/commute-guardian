@@ -2,10 +2,14 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../theme/motion.dart';
 import '../theme/palette.dart';
 import '../theme/type_scale.dart';
+import '../widgets/app_buttons.dart';
+import '../widgets/clear_of_clock.dart';
 import '../widgets/fill_or_scroll.dart';
-import '../widgets/pressable.dart';
+import '../widgets/rail_row.dart';
+import '../widgets/station_name.dart';
 
 /// The wake alert. The screen the entire product exists to put in front of a
 /// sleeping rider.
@@ -35,6 +39,7 @@ class WakeAlertScreen extends StatefulWidget {
     super.key,
     required this.destinationName,
     required this.onAcknowledge,
+    this.lineId,
     this.lastPassedLine,
     this.climbing = true,
     this.rung = 1,
@@ -47,6 +52,9 @@ class WakeAlertScreen extends StatefulWidget {
   /// a total. It steps on rung change and never animates continuously, so it
   /// costs nothing between rungs.
   final int rung;
+
+  /// The line the rider is on, for its colour. Central when it is not known.
+  final String? lineId;
 
   /// The station the rider is being woken FOR.
   final String destinationName;
@@ -133,117 +141,166 @@ class _WakeAlertScreenState extends State<WakeAlertScreen> {
   }
 
   Widget _body(BuildContext context) {
-    final destinationName = widget.destinationName;
-    final lastPassedLine = widget.lastPassedLine;
-
+    final palette = context.palette;
+    final color = palette.line(widget.lineId);
+    final scaler = MediaQuery.textScalerOf(context);
+    final words = TextStyle(
+      fontSize: TypeScale.title,
+      height: 1.2,
+      fontWeight: FontWeight.w600,
+      color: palette.text,
+    );
+    final fit = StationFit.of(
+      context,
+      widget.destinationName,
+      width: MediaQuery.sizeOf(context).width - 44 - RailRow.textX,
+      largest: TypeScale.station,
+    );
+    final passed = widget.lastPassedLine;
     return Scaffold(
-      body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(22, 12, 22, 24),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              // THE MESSAGE SCROLLS, THE BUTTON NEVER DOES. A long station
-              // name wraps the hero line to three (Chhatrapati Shivaji Maharaj
-              // Terminus), and at a raised font size that ran 63 px past the
-              // bottom on a 320 dp phone, which on this screen means the ack
-              // button is the part that gets clipped. So the glyph and the
-              // words live in their own flexible region and "I'm awake" is
-              // pinned below it, at full size, always.
-              Expanded(
-                child: FillOrScroll(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      const Spacer(flex: 2),
-                      _AlarmGlyph(rung: widget.rung),
-                      const SizedBox(height: 32),
-                      // HERO SCALE, and this is the second and last place in the app
-                      // that earns it. Every other screen is read by someone awake;
-                      // this one is read at arm's length by someone who is not, often
-                      // in the dark, on a moving train. TypeScale.title was sized for
-                      // an alert screen; this is sized for the reader.
-                      Text(
-                        'Wake up\n$destinationName is next',
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(
-                          fontSize: 32,
-                          height: 1.2,
-                          fontWeight: FontWeight.w700,
-                          color: Palette.text,
-                        ),
-                      ),
-                      if (lastPassedLine != null) ...[
-                        const SizedBox(height: 16),
-                        Text(
-                          lastPassedLine,
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            fontSize: TypeScale.body,
-                            // Lifted from 0.55. Half-asleep eyes in a dark carriage are
-                            // not the eyes this palette's dim ladder was tuned for.
-                            color: Palette.textDim(0.7),
+      body: ClearOfClock(
+        child: SafeArea(
+          // The line comes from the top of the phone, as it does on a train map.
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(22, 0, 22, 20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // THE MESSAGE SCROLLS, THE BUTTON NEVER DOES. A long station name
+                // at a raised font size takes most of a small phone, and on this
+                // screen the ack button is the part that must never be clipped.
+                Expanded(
+                  child: FillOrScroll(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        SizedBox(
+                          height: MediaQuery.paddingOf(context).top + 24,
+                          child: RailRow(
+                            below: color,
+                            child: const SizedBox.expand(),
                           ),
                         ),
+                        Expanded(
+                          flex: 3,
+                          child: RailRow(
+                            below: color,
+                            child: const SizedBox.expand(),
+                          ),
+                        ),
+                        if (passed != null)
+                          RailRow(
+                            mark: RailMark.stop,
+                            color: color,
+                            above: color,
+                            below: color,
+                            centreY: scaler.scale(TypeScale.label) * 0.6,
+                            child: Padding(
+                              padding: const EdgeInsets.only(bottom: 38),
+                              child: Text(
+                                passed,
+                                style: TextStyle(
+                                  fontSize: TypeScale.label,
+                                  height: 1.2,
+                                  fontWeight: FontWeight.w600,
+                                  color: palette.textSoft,
+                                ),
+                              ),
+                            ),
+                          ),
+                        Semantics(
+                          liveRegion: true,
+                          label: 'Wake up. ${widget.destinationName} is next',
+                          excludeSemantics: true,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              RailRow(
+                                mark: RailMark.now,
+                                color: color,
+                                above: color,
+                                below: palette.ahead(color),
+                                centreY: scaler.scale(TypeScale.title) * 0.6,
+                                child: Padding(
+                                  padding: const EdgeInsets.only(bottom: 30),
+                                  child: Text('Wake up', style: words),
+                                ),
+                              ),
+                              // THE STATION IS THE LOUD THING. This is read at
+                              // arm's length by someone who is not awake yet.
+                              RailRow(
+                                mark: RailMark.end,
+                                color: color,
+                                above: palette.ahead(color),
+                                centreY: fit.lineHeight / 2,
+                                child: Text(
+                                  widget.destinationName,
+                                  style: fit.style.copyWith(color: color),
+                                ),
+                              ),
+                              RailRow(child: Text('is next', style: words)),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 24),
+                        const Spacer(flex: 2),
                       ],
-                      const SizedBox(height: 22),
-                      Text(
+                    ),
+                  ),
+                ),
+                Row(
+                  children: [
+                    _LevelBars(
+                      rung: widget.rung,
+                      climbing: widget.climbing,
+                      color: color,
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(
                         statusLine,
-                        textAlign: TextAlign.center,
                         style: TextStyle(
                           fontSize: TypeScale.label,
-                          color: Palette.textDim(0.6),
-                        ),
-                      ),
-                      const Spacer(flex: 3),
-                    ],
-                  ),
-                ),
-              ),
-              // The nudge answers a refused back press: the way out is the
-              // thing that moves. Same curve and feel as every other press in
-              // the app, just triggered by the system instead of a finger.
-              AnimatedScale(
-                scale: _nudging ? 1.04 : 1,
-                duration: const Duration(milliseconds: 160),
-                curve: const Cubic(0.23, 1, 0.32, 1),
-                child: Pressable(
-                  key: const Key('wake_ack'),
-                  onTap: widget.onAcknowledge,
-                  child: Container(
-                    decoration: BoxDecoration(
-                      // White, not crimson. Crimson starts or ends a JOURNEY, and
-                      // this ends an alarm; the ride carries on afterwards.
-                      color: Palette.text,
-                      borderRadius: BorderRadius.circular(18),
-                    ),
-                    // 88 tall, well past the 44 minimum. This is the ONE control
-                    // on the screen and it is hunted for by a fumbling thumb in
-                    // the dark, so it is sized to be hit without being aimed at.
-                    padding: const EdgeInsets.symmetric(vertical: 30),
-                    child: const Center(
-                      child: Text(
-                        "I'm awake",
-                        style: TextStyle(
-                          fontSize: TypeScale.title,
-                          fontWeight: FontWeight.w700,
-                          color: Palette.ground,
+                          height: 1.2,
+                          fontWeight: FontWeight.w600,
+                          color: palette.textSoft,
                         ),
                       ),
                     ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                // The nudge answers a refused back press: the way out is the
+                // thing that moves.
+                AnimatedScale(
+                  scale: _nudging ? 1.04 : 1,
+                  duration: Motion.swap,
+                  curve: Motion.easeOut,
+                  // THE LINE'S COLOUR, not crimson. Crimson ends a JOURNEY, and
+                  // this ends an alarm; the ride carries on afterwards. 88 tall,
+                  // because it is hunted for by a fumbling thumb in the dark.
+                  child: AppButton(
+                    key: const Key('wake_ack'),
+                    label: "I'm awake",
+                    onTap: widget.onAcknowledge,
+                    line: color,
+                    height: 88,
+                    fontSize: TypeScale.title,
                   ),
                 ),
-              ),
-              const SizedBox(height: 14),
-              Text(
-                'or press play/pause on your earphones',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: TypeScale.caption,
-                  color: Palette.textDim(0.5),
+                const SizedBox(height: 12),
+                Text(
+                  'or press play/pause on your earphones',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: TypeScale.small,
+                    fontWeight: FontWeight.w600,
+                    color: palette.textSoft,
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -251,50 +308,48 @@ class _WakeAlertScreenState extends State<WakeAlertScreen> {
   }
 }
 
-/// The bell, in its glow.
+/// How loud the alarm is now, the way a phone draws volume. It steps with the
+/// sound and is full when the sound is.
 ///
-/// STATIC. Every other screen in this app can afford restraint about motion for
-/// battery reasons; this one cannot afford motion for a different reason. The
-/// tone, the vibration and the volume ladder are already doing the waking, and
-/// a pulsing glyph would compete with the one thing that must be found fast:
-/// the button.
-class _AlarmGlyph extends StatelessWidget {
-  const _AlarmGlyph({required this.rung});
+/// A LEVEL, NOT A COUNT. There is no number of rungs after which the alarm
+/// gives up, so nothing here may read as "3 of 8 used".
+class _LevelBars extends StatelessWidget {
+  const _LevelBars({
+    required this.rung,
+    required this.climbing,
+    required this.color,
+  });
 
   final int rung;
+  final bool climbing;
+  final Color color;
 
-  /// The glow tracks the sound. Rung 1 is close to the frame's drawn value and
-  /// it climbs from there, so a rider who surfaces mid-ladder can SEE that it
-  /// has been going a while.
-  double get _glow => (0.34 + 0.10 * (rung - 1)).clamp(0.34, 0.62);
+  static const _heights = [4.0, 6.0, 8.0, 10.0, 12.0, 14.0, 15.0, 16.0];
 
   @override
   Widget build(BuildContext context) {
-    return Center(
-      // Steps between rungs rather than snapping, and holds perfectly still in
-      // between. A continuous pulse would compete with the button, which is the
-      // one thing that has to be found fast.
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 400),
-        curve: const Cubic(0.23, 1, 0.32, 1),
-        width: 116,
-        height: 116,
-        decoration: BoxDecoration(
-          color: Palette.surfaceGlass,
-          shape: BoxShape.circle,
-          boxShadow: [
-            BoxShadow(
-              color: Palette.dotGreen.withValues(alpha: _glow),
-              blurRadius: 46 + 8.0 * (rung - 1),
-              spreadRadius: 10 + 3.0 * (rung - 1),
+    final lit = climbing
+        ? (rung * 3).clamp(2, _heights.length - 1)
+        : _heights.length;
+    return ExcludeSemantics(
+      child: Row(
+        key: Key('alarm_level_$lit'),
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          for (final (i, height) in _heights.indexed)
+            AnimatedContainer(
+              duration: const Duration(milliseconds: 400),
+              curve: Motion.easeOut,
+              width: 3,
+              height: height,
+              margin: EdgeInsets.only(right: i == _heights.length - 1 ? 0 : 3),
+              decoration: BoxDecoration(
+                color: i < lit ? color : context.palette.textFaint,
+                borderRadius: BorderRadius.circular(1.5),
+              ),
             ),
-          ],
-        ),
-        child: const Icon(
-          Icons.notifications,
-          color: Palette.dotAmber,
-          size: 54,
-        ),
+        ],
       ),
     );
   }

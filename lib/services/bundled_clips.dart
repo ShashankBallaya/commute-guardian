@@ -70,7 +70,10 @@ class BundledClips {
   ///
   /// NOT ON THE RIDE PATH. This runs at launch, and a ride that starts before
   /// it finishes simply finds no pack and uses the floor.
-  static Future<List<String>> install({AssetBundle? bundle, Directory? into}) async {
+  static Future<List<String>> install({
+    AssetBundle? bundle,
+    Directory? into,
+  }) async {
     final assets = bundle ?? rootBundle;
     final root = into ?? await clipsRoot();
     if (root == null) return ['CLIPS bundle: no writable directory'];

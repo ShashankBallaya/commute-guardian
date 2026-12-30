@@ -63,7 +63,8 @@ void main() {
       expect(
         items.map((i) => i.state),
         everyElement(ReadinessState.checking),
-        reason: 'green would tell a revoked rider they are ready, and amber '
+        reason:
+            'green would tell a revoked rider they are ready, and amber '
             'would send a ready rider hunting for a setting',
       );
     });
@@ -201,19 +202,21 @@ void main() {
       expect(nothingOpened, hasLength(1));
     });
 
-    test('BUT THE BATTERY ROW STAYS SILENT, because its false is ambiguous',
-        () async {
-      // The battery Fix shows an in-app system dialog, so false can mean the
-      // rider looked at it and said no. Telling someone who just declined that
-      // their phone would not open the screen is a lie, and the row staying
-      // amber is already the honest answer.
-      final declined = FakePermissions(batteryExempt: false);
-      row(rows(unmet, withGateway: declined), 'Battery use').onFix!();
-      await pumpEventQueue();
+    test(
+      'BUT THE BATTERY ROW STAYS SILENT, because its false is ambiguous',
+      () async {
+        // The battery Fix shows an in-app system dialog, so false can mean the
+        // rider looked at it and said no. Telling someone who just declined that
+        // their phone would not open the screen is a lie, and the row staying
+        // amber is already the honest answer.
+        final declined = FakePermissions(batteryExempt: false);
+        row(rows(unmet, withGateway: declined), 'Battery use').onFix!();
+        await pumpEventQueue();
 
-      expect(declined.asked, ['requestIgnoreBattery']);
-      expect(nothingOpened, isEmpty);
-    });
+        expect(declined.asked, ['requestIgnoreBattery']);
+        expect(nothingOpened, isEmpty);
+      },
+    );
 
     test('every Fix re-reads the card, opened or not', () async {
       // The re-read is what stops a card sitting amber after the rider did

@@ -57,10 +57,10 @@ void main() {
     // 115 MB to every rider's download.
     expect(files.where((f) => f.endsWith('.wav')), isEmpty);
 
-    final bytes = dir
-        .listSync()
-        .whereType<File>()
-        .fold<int>(0, (sum, f) => sum + f.lengthSync());
+    final bytes = dir.listSync().whereType<File>().fold<int>(
+      0,
+      (sum, f) => sum + f.lengthSync(),
+    );
     expect(
       bytes,
       lessThan(25 * 1000 * 1000),

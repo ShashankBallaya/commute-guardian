@@ -16,13 +16,16 @@ import '../models/app_settings.dart';
 import '../models/journey.dart';
 import '../models/station.dart';
 import 'analytics.dart';
+import 'android_call_watch.dart';
 import 'announcement_templates.dart';
 import 'audio_queue.dart';
 import 'audio_session_idle.dart';
 import 'bundled_clips.dart';
 import 'check_in_choice.dart';
 import 'clip_library.dart';
+import 'crash_reporting.dart';
 import 'duck_audio_context.dart';
+import 'location_recovery.dart';
 import 'player_completion.dart';
 import 'pocket_pulse.dart';
 import 'pulse_output.dart';
@@ -144,7 +147,12 @@ class GeofenceChainService {
   /// while a ladder is actually asking to be acknowledged. The rung drives the
   /// alert screen's glow; liveness alone would hold the quietest glow through
   /// the loudest alarm.
-  final void Function(bool live, int rung, bool climbing)? onWakeLadderLive;
+  ///
+  /// The station is the one the ladder rings FOR. On a ride with a change that
+  /// is the interchange first, and a screen that assumed the destination named
+  /// the wrong stop while the voice named the right one.
+  final void Function(bool live, int rung, bool climbing, String? stationId)?
+  onWakeLadderLive;
 
   /// Fires when the post-arrival auto-off countdown starts, stops, or has its
   /// deadline moved. The handler mirrors it into the notification's [End now]
@@ -193,6 +201,13 @@ class GeofenceChainService {
   /// chain, which is the shape that cost Churchgate its alarm.
   List<Station> get chain => _journey?.chain ?? const [];
   AppLanguage get language => _language;
+
+  /// Where the rider changes trains. The arrival estimate stays silent until
+  /// the last change is behind them: nobody knows how long the wait will be.
+  Set<String> get changeStationIds => {
+    for (final interchange in _journey?.interchanges ?? const <Interchange>[])
+      interchange.stationId,
+  };
 
   /// The last index handed to [onProgress]. Starts at -1, which is also
   /// RideProgress's "nothing confirmed yet", so a ride that has not reached a
@@ -394,25 +409,12 @@ class GeofenceChainService {
     // is the ordinary route, and is what every ride before C7c has.
     List<String>? routeChainIds,
   }) async {
-    _logFile = await _createLogFile();
+    // A FULL PHONE STILL GETS ITS ALARM. This is the first line of a ride, and
+    // a storage error here used to end the start before any station was watched.
+    _logFile = null;
+    await _step('ride log', () async => _logFile = await _createLogFile());
 
-    final locationAlways = await Permission.locationAlways.status;
-    final ignoringBatteryOpt =
-        await FlutterForegroundTask.isIgnoringBatteryOptimizations;
-    // Notifications carry the ride's only UI-independent controls, and on iOS
-    // they are the only acknowledgement route that survives the app being
-    // swiped away or the earphone tap going to the music app. A rider who
-    // answered "Not now" in onboarding therefore rides without an ack the
-    // moment their screen is off, and nothing anywhere recorded that until
-    // now. Recorded rather than acted on: a ride is the wrong moment to argue
-    // with someone about a permission, and a log line is what tells us how
-    // often it actually happens across the beta.
-    final notifications = await Permission.notification.status;
-    _log(
-      'Permission state at start: locationAlways=$locationAlways, '
-      'notifications=$notifications, '
-      'ignoringBatteryOptimizations=$ignoringBatteryOpt',
-    );
+    await _step('permission state', _logPermissionState);
     // THE INSTRUMENT THE 11 AUG SILENT ALARM DID NOT HAVE. That ride log showed
     // the ladder go live, seize the session exclusively, and climb all three
     // rungs, while the owner heard nothing. Every layer reported success and
@@ -462,6 +464,10 @@ class GeofenceChainService {
       // unreachable. Log rather than throw: a crash inside the foreground-service
       // isolate takes the whole ride down silently.
       _log('Cannot plan $originId -> $destinationId: $error');
+      // AND END IT. Returning alone left Travel Mode on the rider's screen with
+      // no chain and no alarm behind it, which is the one state that must not
+      // exist. The ordinary ending says out loud that Travel Mode is over.
+      onAutoOff?.call();
       return;
     }
     // AND IT SAYS SO WHEN IT COULD NOT. planAlong falls back silently, on
@@ -516,7 +522,9 @@ class GeofenceChainService {
     // a restarted one: this runs on every start(), not only on construction.
     _wakeEnabled = true;
     _inRealCall = false;
-    _wakeSuspended = false;
+    _wakeSuspension = WakeSuspension();
+    _callWatch = AndroidCallWatch();
+    _locationRecovery = LocationRecovery();
     _announceEveryStation = announceEveryStation;
     _wakeOutput = WakeAlertOutput(
       log: _log,
@@ -586,42 +594,23 @@ class GeofenceChainService {
       );
     }
 
-    if (sarvamClips) {
-      // ONE RESOLUTION, SHARED WITH THE WRITER. BundledClips unpacks the
-      // in-app pack into this exact directory at launch, so the reader and
-      // the writer must agree on where it is; two copies of a path expression
-      // is a silence waiting to happen. See bundled_clips.dart for why the
-      // two platforms differ (they expose different reachable directories)
-      // and for the per-language subdirectory rule.
-      final dir = await BundledClips.clipsRoot();
-      final root = dir == null
-          ? null
-          : Directory('${dir.path}/${language.tag}');
-      final clips = root != null && await root.exists()
-          ? ClipLibrary.open(root)
-          : null;
-      if (clips != null) {
-        _clips = clips;
-        _log('CLIPS enabled from ${root!.path}, ${clips.length} in manifest');
-      } else if (root != null && await root.exists()) {
-        _log(
-          'CLIPS pack has no readable manifest.json, using device TTS. '
-          'Rebuild it with tool/build_clip_assets.py.',
-        );
-      } else {
-        _log('CLIPS requested but no pack found, using device TTS.');
-      }
-    }
+    if (sarvamClips) await _step('clips', () => _openClips(language));
 
-    await _configureAudio();
+    // EVERYTHING FROM HERE TO THE LOCATION STREAM IS ABOUT SOUND, and none of
+    // it may stop the ride from watching the line. A voice engine that throws
+    // or hangs costs the rider a voice; the alarm tone and the vibration need
+    // no voice engine at all.
+    await _step('audio session', _configureAudio);
 
     // The Settings picker only offers languages TtsLanguageGateway found on
     // this device, so this tag is one the engine answered to. If it somehow
     // is not, flutter_tts keeps its default voice and the words still come
     // out: wrong accent, never silence.
-    await _tts.setLanguage(language.tag);
-    await _tts.setSpeechRate(0.45);
-    await _tts.awaitSpeakCompletion(true);
+    await _step('voice', () async {
+      await _tts.setLanguage(language.tag);
+      await _tts.setSpeechRate(0.45);
+      await _tts.awaitSpeakCompletion(true);
+    });
     // The single source of truth for "the words have stopped". Registered on
     // both platforms because it costs nothing, but only AWAITED on Android
     // (see _speak): iOS honours awaitSpeakCompletion and its shared-session
@@ -662,7 +651,7 @@ class GeofenceChainService {
       // mid-sentence by the short approach ping. QUEUE_ADD (1) plays each
       // announcement in full, in order. iOS queues natively and does not
       // implement setQueueMode, hence the platform guard.
-      await _tts.setQueueMode(1);
+      await _step('voice queue', () => _tts.setQueueMode(1));
     }
 
     // PRE-WARM (section 4.2). Fired here rather than just before the welcome,
@@ -734,25 +723,8 @@ class GeofenceChainService {
       );
     }
 
-    try {
-      // Independent of geofencing_api's own internal fl_location stream:
-      // logs every raw fix (including ones geofencing_api would silently
-      // drop for low accuracy) so a real ride's log proves whether GPS
-      // fixes are arriving at all, and at what accuracy.
-      _rawLocationSub = fl.FlLocation.getLocationStream(
-        accuracy: fl.LocationAccuracy.navigation,
-        // Ask for ~1 Hz (fl_location default is 5000ms). iOS already delivers
-        // ~1s; on Android this tightens cadence WHEN GPS is flowing, giving the
-        // RideProgress backstop more fixes and better lead time. It does NOT
-        // beat OEM Doze gaps (a phone that suppresses location for minutes
-        // ignores this) - that is the separate background-survival fix.
-        interval: 1000,
-      ).listen(_onRawLocation, onError: _onRawLocationError);
-
-      await Geofencing.instance.start(regions: regions);
-    } catch (error) {
-      _log('Geofencing chain failed to start: $error');
-    }
+    _regions = regions;
+    await _openLocation();
 
     // Spoken the moment the ride is live: confirms through the earphones
     // that Travel Mode (and the audio path every announcement depends on)
@@ -774,11 +746,175 @@ class GeofenceChainService {
         language == AppLanguage.english) {
       // Clip greets, TTS still speaks the dynamic route line: the route
       // confirmation and the TTS-path self-test both survive the clip.
-      unawaited(_greetThenSpeak(welcomeBody));
+      _greetThenSpeak(welcomeBody);
     } else {
       final welcome = _fullWelcome(welcomeBody);
       _log('SPEAK welcome: $welcome');
       unawaited(_speak(welcome));
+    }
+  }
+
+  /// One preparation or clean-up step that the ride must survive.
+  ///
+  /// BOUNDED AS WELL AS CAUGHT. A call into the phone that never answers stops
+  /// a ride exactly as dead as one that throws, and leaves less in the log.
+  Future<void> _step(
+    String what,
+    Future<void> Function() run, {
+    Duration limit = const Duration(seconds: 10),
+  }) async {
+    try {
+      await run().timeout(limit);
+    } catch (error, stackTrace) {
+      _log('FAULT $what: $error');
+      CrashReporting.report(error, stackTrace);
+    }
+  }
+
+  /// Runs one engine so that its failure cannot take the next one down.
+  ///
+  /// THE WAKE ALARM IS THE LAST ENGINE ON BOTH PATHS, the fix and the tick, so
+  /// until 29 Dec 2026 anything that threw ahead of it (a health notice, a
+  /// history count, a log line on a full phone) silenced it, on every fix, for
+  /// the rest of the ride. Each engine now fails alone. Reported once per
+  /// engine: the same fault comes back every second.
+  void _guard(String what, void Function() run) {
+    try {
+      run();
+    } catch (error, stackTrace) {
+      if (!_faultsSeen.add(what)) return;
+      _log('FAULT $what: $error');
+      CrashReporting.report(error, stackTrace);
+    }
+  }
+
+  final Set<String> _faultsSeen = {};
+
+  Future<void> _logPermissionState() async {
+    final locationAlways = await Permission.locationAlways.status;
+    final ignoringBatteryOpt =
+        await FlutterForegroundTask.isIgnoringBatteryOptimizations;
+    // Notifications carry the ride's only UI-independent controls, and on iOS
+    // they are the only acknowledgement route that survives the app being
+    // swiped away or the earphone tap going to the music app. A rider who
+    // answered "Not now" in onboarding therefore rides without an ack the
+    // moment their screen is off, and nothing anywhere recorded that until
+    // now. Recorded rather than acted on: a ride is the wrong moment to argue
+    // with someone about a permission, and a log line is what tells us how
+    // often it actually happens across the beta.
+    final notifications = await Permission.notification.status;
+    _log(
+      'Permission state at start: locationAlways=$locationAlways, '
+      'notifications=$notifications, '
+      'ignoringBatteryOptimizations=$ignoringBatteryOpt',
+    );
+  }
+
+  Future<void> _openClips(AppLanguage language) async {
+    // ONE RESOLUTION, SHARED WITH THE WRITER. BundledClips unpacks the
+    // in-app pack into this exact directory at launch, so the reader and
+    // the writer must agree on where it is; two copies of a path expression
+    // is a silence waiting to happen. See bundled_clips.dart for why the
+    // two platforms differ (they expose different reachable directories)
+    // and for the per-language subdirectory rule.
+    final dir = await BundledClips.clipsRoot();
+    final root = dir == null ? null : Directory('${dir.path}/${language.tag}');
+    final clips = root != null && await root.exists()
+        ? ClipLibrary.open(root)
+        : null;
+    if (clips != null) {
+      _clips = clips;
+      _log('CLIPS enabled from ${root!.path}, ${clips.length} in manifest');
+    } else if (root != null && await root.exists()) {
+      _log(
+        'CLIPS pack has no readable manifest.json, using device TTS. '
+        'Rebuild it with tool/build_clip_assets.py.',
+      );
+    } else {
+      _log('CLIPS requested but no pack found, using device TTS.');
+    }
+  }
+
+  LocationRecovery _locationRecovery = LocationRecovery();
+  Set<GeofenceRegion> _regions = const {};
+  bool _reopeningLocation = false;
+  bool _saidLocationOff = false;
+
+  /// Whether this ride is listening for the train at all.
+  bool get isWatching => _rawLocationSub != null;
+
+  /// Opens the location stream, at Start and again from [_reopenLocation].
+  ///
+  /// THE TWO HALVES FAIL APART. The raw stream is what the ride runs on, and
+  /// the geofences are log lines, so their failure must not cost the stream.
+  Future<void> _openLocation() async {
+    try {
+      // Independent of geofencing_api's own internal fl_location stream:
+      // logs every raw fix (including ones geofencing_api would silently
+      // drop for low accuracy) so a real ride's log proves whether GPS
+      // fixes are arriving at all, and at what accuracy.
+      _rawLocationSub =
+          fl.FlLocation.getLocationStream(
+            accuracy: fl.LocationAccuracy.navigation,
+            // Ask for ~1 Hz (fl_location default is 5000ms). iOS already delivers
+            // ~1s; on Android this tightens cadence WHEN GPS is flowing, giving the
+            // RideProgress backstop more fixes and better lead time. It does NOT
+            // beat OEM Doze gaps (a phone that suppresses location for minutes
+            // ignores this) - that is the separate background-survival fix.
+            interval: 1000,
+          ).listen(
+            _onRawLocation,
+            onError: _onRawLocationError,
+            onDone: () {
+              _log('Raw location stream ended.');
+              _locationRecovery.onTrouble(DateTime.now());
+            },
+          );
+    } catch (error) {
+      _log('Raw location stream failed to start: $error');
+      _locationRecovery.onTrouble(DateTime.now());
+    }
+    try {
+      await Geofencing.instance.start(regions: _regions);
+    } catch (error) {
+      _log('Geofencing chain failed to start: $error');
+    }
+  }
+
+  /// Closes the location stream and opens it again. See [LocationRecovery].
+  ///
+  /// BOTH LISTENERS GO FIRST, ours and the geofences', because the plugin
+  /// shares one stream between them and asks the phone again only when nobody
+  /// is left on the old one.
+  Future<void> _reopenLocation() async {
+    if (_reopeningLocation) return;
+    _reopeningLocation = true;
+    try {
+      if (!await fl.FlLocation.isLocationServicesEnabled) {
+        if (!_saidLocationOff) _log('GPS location is switched off.');
+        _saidLocationOff = true;
+        _locationRecovery.onSwitchedOff();
+        return;
+      }
+      _saidLocationOff = false;
+      _log('GPS no fixes, opening the location stream again.');
+      final old = _rawLocationSub;
+      _rawLocationSub = null;
+      await _step('old location stream', () async => old?.cancel());
+      await _step('old geofences', Geofencing.instance.stop);
+      // The ride may have ended while the phone was answering.
+      if (_journey == null) return;
+      await _openLocation();
+      if (_journey == null) {
+        await _rawLocationSub?.cancel();
+        _rawLocationSub = null;
+        await Geofencing.instance.stop();
+      }
+    } catch (error, stackTrace) {
+      _log('FAULT reopening location: $error');
+      CrashReporting.report(error, stackTrace);
+    } finally {
+      _reopeningLocation = false;
     }
   }
 
@@ -939,47 +1075,74 @@ class GeofenceChainService {
     iOS: duckingIosContext,
   );
 
-  /// Plays the bundled greeting clip, then hands over to the normal TTS
+  /// Queues the bundled greeting clip and, right behind it, the spoken
   /// welcome. Every failure path falls through to TTS: the clip is an
   /// enhancement and must never cost the rider the route confirmation.
-  Future<void> _greetThenSpeak(String welcomeBody) async {
+  ///
+  /// THE GREETING WAITS ITS TURN LIKE EVERY OTHER SOUND, since 30 Dec 2026. It
+  /// used to play outside the queue, so a ride started inside its origin's own
+  /// fence said "Now approaching Thane" over the greeting, 84 ms into it. The
+  /// owner heard it, and both desk rides that day logged it.
+  ///
+  /// TWO JOBS, NOT ONE, so an urgent wake line can still go between them, and
+  /// both queued in the same breath so no station can.
+  void _greetThenSpeak(String welcomeBody) {
+    var greeted = false;
+    _pendingClips++;
+    unawaited(
+      _audio.add(() async {
+        try {
+          // The same session, in the same order, as [_enqueueClip].
+          _selfInterruption.noteOwnAudioStarted(DateTime.now());
+          await _session?.setActive(true);
+          _log('GREETING clip: welcome_greeting.wav');
+          greeted = await _playGreeting();
+        } catch (error) {
+          _log('GREETING clip failed, using device TTS: $error');
+        } finally {
+          _pendingClips--;
+          await _releaseAudioSessionIfIdle();
+        }
+      }),
+    );
+    _pendingSpeaks++;
+    unawaited(
+      _audio.add(() {
+        // Decided HERE, when the clip has had its turn, not when it was queued.
+        final line = greeted ? welcomeBody : _fullWelcome(welcomeBody);
+        _log('SPEAK welcome: $line');
+        return _speakNow(line);
+      }),
+    );
+  }
+
+  /// Plays the greeting to its end. True once it became sound, whatever went
+  /// wrong afterwards.
+  ///
+  /// A MISSING COMPLETION EVENT IS NOT A MISSING GREETING, the same distinction
+  /// _playClipFile had to learn on 13 Aug 2026. Speaking [_fullWelcome] then
+  /// would greet a rider who has just been greeted, and onPlayerComplete failed
+  /// to arrive for 4 clips of 14 on that ride, so this is not a rare path.
+  Future<bool> _playGreeting() async {
     final player = ap.AudioPlayer();
     var started = false;
     try {
-      _log('GREETING clip: welcome_greeting.wav');
       await player.setAudioContext(_clipDuckContext);
       final completed = completionOf(player);
-      // STAMPED, and until 14 Aug 2026 this was the one sound in the app that
-      // never was. The greeting ducks through _clipDuckContext like any clip,
-      // so it can raise the same interruption, and an unstamped one reaches
-      // the wake engine as "the rider took a call". Harmless in practice
-      // (this plays at ride start, where no ladder exists) and still wrong:
-      // the rule is that every sound of ours opens the window before it
-      // makes a noise, with no exceptions to remember.
       _selfInterruption.noteOwnAudioStarted(DateTime.now());
       await player.play(ap.AssetSource('audio/welcome_greeting.wav'));
       // Past this line the greeting is sounding.
       started = true;
-      // The clip is ~3s; a wedged player must not hold the welcome hostage.
+      // The clip is 1.7 s; a wedged player must not hold the welcome hostage.
       await completed.timeout(const Duration(seconds: 6));
+      return true;
     } catch (error) {
-      if (started) {
-        // A MISSING COMPLETION EVENT IS NOT A MISSING GREETING, the same
-        // distinction _playClipFile had to learn on 13 Aug 2026. Speaking
-        // _fullWelcome here would greet a rider who has just been greeted,
-        // and onPlayerComplete failed to arrive for 4 clips of 14 on that
-        // ride, so this is not a rare path.
-        _log('GREETING clip played but did not close cleanly: $error');
-      } else {
-        _log('GREETING clip failed, using device TTS: $error');
-        await _speak(_fullWelcome(welcomeBody));
-        return;
-      }
+      if (!started) rethrow;
+      _log('GREETING clip played but did not close cleanly: $error');
+      return true;
     } finally {
       unawaited(player.release());
     }
-    _log('SPEAK welcome: $welcomeBody');
-    await _speak(welcomeBody);
   }
 
   /// The announcement session: duck the rider's music while speaking, get out
@@ -1173,17 +1336,51 @@ class GeofenceChainService {
             ? 'Audio session interrupted while our own audio played, withheld.'
             : 'Audio session interruption ended (withheld).',
       );
+      // Withheld from the ENGINE, but still a question worth asking: a real
+      // call that arrives while the alarm sounds looks exactly like our own
+      // audio here, and only the phone can tell the two apart.
+      _callWatch.onInterruption(begin: begin, now: now);
+      unawaited(_readCallMode());
       return;
     }
     _log(
       begin
+          ? 'Audio session interrupted, asking the phone whether it is a call.'
+          : 'Audio session came back.',
+    );
+    _callWatch.onInterruption(begin: begin, now: now);
+    unawaited(_readCallMode());
+  }
+
+  AndroidCallWatch _callWatch = AndroidCallWatch();
+
+  /// Asks Android whether it is ringing or in a call, and tells the wake
+  /// engine when the answer changes. See [AndroidCallWatch].
+  ///
+  /// THE TWO LINES BELOW ARE LOAD-BEARING: replay_ride.dart parses exactly
+  /// these to reproduce a call, and they are now only ever written for one.
+  Future<void> _readCallMode() async {
+    bool? calling;
+    try {
+      final mode = await AndroidAudioManager().getMode().timeout(
+        const Duration(seconds: 2),
+      );
+      calling =
+          mode == AndroidAudioHardwareMode.ringtone ||
+          mode == AndroidAudioHardwareMode.inCall ||
+          mode == AndroidAudioHardwareMode.inCommunication;
+    } catch (error) {
+      _log('Could not read the phone audio mode: $error');
+    }
+    final now = DateTime.now();
+    final changed = _callWatch.onReading(calling, now);
+    if (changed == null) return;
+    _log(
+      changed
           ? 'Audio session interrupted (call or other audio).'
           : 'Audio session interruption ended.',
     );
-    // Same door as CallKit, for the same reason: on Android the interruption
-    // IS the call signal, so one ending while the rider has the alarm switched
-    // off must not resume it either.
-    _inRealCall = begin;
+    _inRealCall = changed;
     _syncWakeSuspension(now);
   }
 
@@ -1796,8 +1993,8 @@ class GeofenceChainService {
   /// because both suspend the ladder and only one of them may resume it.
   bool _inRealCall = false;
 
-  /// What we last told the engine, so the two inputs above cannot double-send.
-  bool _wakeSuspended = false;
+  /// Remembers what the engine was last told, and by whom.
+  WakeSuspension _wakeSuspension = WakeSuspension();
 
   /// THE ONE PLACE THAT SUSPENDS OR RESUMES THE LADDER, and the reason it
   /// exists is a bug it makes impossible.
@@ -1815,17 +2012,17 @@ class GeofenceChainService {
   void _syncWakeSuspension(DateTime now) {
     // THE RULE ITSELF LIVES IN [WakeSuspension], in its own file, because this
     // class cannot be built in a test and that rule is the half worth testing.
-    final next = WakeSuspension.of(
+    final next = _wakeSuspension.update(
       inRealCall: _inRealCall,
       wakeEnabled: _wakeEnabled,
     );
-    if (next.suspended == _wakeSuspended) return;
-    _wakeSuspended = next.suspended;
+    if (next == null) return;
     _handleWakeActions(
       _wakeEscalation?.onCallStateChanged(
             inCall: next.suspended,
             now: now,
             catchUp: next.catchUp,
+            byRider: next.byRider,
           ) ??
           const [],
     );
@@ -1963,7 +2160,12 @@ class GeofenceChainService {
           _pocketPulse?.onWakeLadder(live, DateTime.now()) ?? const [],
         );
       }
-      onWakeLadderLive?.call(live, rung, _wakeEscalation?.isClimbing ?? true);
+      onWakeLadderLive?.call(
+        live,
+        rung,
+        _wakeEscalation?.isClimbing ?? true,
+        _wakeEscalation?.targetStationId,
+      );
     }
   }
 
@@ -2069,6 +2271,9 @@ class GeofenceChainService {
     // The engine dies first so nothing re-starts the tone mid-teardown; a
     // ride ended mid-ladder must also release the UI's media session.
     _wakeEscalation = null;
+    // A check-in still waiting for the iPhone's answer goes with it, or it would
+    // speak over the goodbye. This used to happen after the goodbye.
+    _takeHeldCheckIn();
     _wakeTestCeilingAt = null;
     _wakeTestCeiling = null;
     _wakeToneVolume = null;
@@ -2077,15 +2282,17 @@ class GeofenceChainService {
     // left set would outlive the ride and make the NEXT one ignore a real
     // call, which is the one failure mode this whole filter must not cause.
     _selfInterruption.noteSustainedOwnAudioEnded();
-    await _wakeOutput?.stopTone();
-    await _wakeOutput?.dispose();
+    // EVERY STEP OF THIS TEARDOWN IS BOUNDED. One that threw used to skip the
+    // rest, and the last of the rest is what takes the notification down.
+    await _step('stop tone', () async => _wakeOutput?.stopTone());
+    await _step('close tone', () async => _wakeOutput?.dispose());
     _wakeOutput = null;
     _pulseOutput = null;
     _pocketPulse = null;
     if (_wakeLadderLive) {
       _wakeLadderLive = false;
       _wakeLadderRung = 0;
-      onWakeLadderLive?.call(false, 0, true);
+      onWakeLadderLive?.call(false, 0, true, null);
     }
 
     // A manual End mid-countdown must not leave phantom wind-down buttons.
@@ -2111,7 +2318,7 @@ class GeofenceChainService {
       // below was a no-op and _tts.stop() cut the farewell 100ms in on
       // every 15 Jul bench run. The ride is over and nothing is worth
       // queueing behind, so switch back to flush for this last utterance.
-      await _tts.setQueueMode(0);
+      await _step('voice queue', () => _tts.setQueueMode(0));
     }
     final farewell = FixedLine.farewell.render(language: _language);
     _log('SPEAK farewell: $farewell');
@@ -2121,14 +2328,14 @@ class GeofenceChainService {
 
     Geofencing.instance.removeGeofenceStatusChangedListener(_onStatusChanged);
     Geofencing.instance.removeGeofenceErrorCallbackListener(_onGeofenceError);
-    await Geofencing.instance.stop();
-    await _rawLocationSub?.cancel();
+    await _step('stop geofences', Geofencing.instance.stop);
+    await _step('stop location', () async => _rawLocationSub?.cancel());
     _rawLocationSub = null;
-    await _interruptionSub?.cancel();
+    await _step('stop call signal', () async => _interruptionSub?.cancel());
     _interruptionSub = null;
-    await _tts.stop();
+    await _step('stop voice', _tts.stop);
     // Hands audio focus back, in case Stop was pressed mid-announcement.
-    await _session?.setActive(false);
+    await _step('release audio', () async => _session?.setActive(false));
     _session = null;
     _rideProgress = null;
     // Reset with the engine it tracks. A second ride on a service that already
@@ -2152,8 +2359,9 @@ class GeofenceChainService {
     // went missing from the dashboard the only evidence at the desk was the
     // gap between two unrelated log lines. A ride should be able to answer
     // "did the event leave the phone" by itself.
-    _log(await _analytics.awaitQueueDrain(queued: ended).then((r) => r.logLine));
-    _takeHeldCheckIn();
+    _log(
+      await _analytics.awaitQueueDrain(queued: ended).then((r) => r.logLine),
+    );
     _log('Geofence chain stopped.');
     _logFile = null;
   }
@@ -2213,7 +2421,8 @@ class GeofenceChainService {
   }
 
   Future<void> _onRawLocation(fl.Location location) async {
-    onRawFix?.call(location);
+    _locationRecovery.onFix();
+    _guard('fix to the screen', () => onRawFix?.call(location));
     _log(
       'FIX lat ${location.latitude.toStringAsFixed(5)}, '
       'lng ${location.longitude.toStringAsFixed(5)}, '
@@ -2226,13 +2435,16 @@ class GeofenceChainService {
     // RideProgress, fed by every raw fix, is the single source of spoken
     // announcements: it still fires a station the native geofence engine
     // jumped or a blackout hid (see ride_progress.dart).
-    final announcements =
-        _rideProgress?.onFix(
-          lat: location.latitude,
-          lng: location.longitude,
-          accuracyM: location.accuracy,
-        ) ??
-        const <Announcement>[];
+    var announcements = const <Announcement>[];
+    _guard('ride progress', () {
+      announcements =
+          _rideProgress?.onFix(
+            lat: location.latitude,
+            lng: location.longitude,
+            accuracyM: location.accuracy,
+          ) ??
+          const [];
+    });
 
     // THE WAKE LADDER IS TOLD WHERE THE TRAIN IS, not just where it is going.
     // Its cursor walks the critical stations in order and only ever advanced
@@ -2241,22 +2453,29 @@ class GeofenceChainService {
     // rider's stop. That is what cost Churchgate its alarm on 28 Aug 2026 after
     // an OS kill and a resume. RideProgress is the one projector, so it is what
     // answers "where is the train": see WakeEscalation.localize.
-    _handleWakeActions(
-      _wakeEscalation?.localize(_rideProgress?.reachedIndex ?? -1) ?? const [],
+    _guard(
+      'wake position',
+      () => _handleWakeActions(
+        _wakeEscalation?.localize(_rideProgress?.reachedIndex ?? -1) ??
+            const [],
+      ),
     );
 
     // ONE definition of "usable", RideProgress's own accuracy ceiling, read off
     // the engine rather than copied. A second copy of that number here would
     // drift the day it is tuned, and the two would disagree about whether the
     // stream is healthy while the chain refused to move.
-    _handleHealthActions(
-      _rideHealth?.onFix(
-            DateTime.now(),
-            usable: location.accuracy <= (_rideProgress?.maxAccuracyM ?? 150),
-            lat: location.latitude,
-            lng: location.longitude,
-          ) ??
-          const [],
+    _guard(
+      'ride health',
+      () => _handleHealthActions(
+        _rideHealth?.onFix(
+              DateTime.now(),
+              usable: location.accuracy <= (_rideProgress?.maxAccuracyM ?? 150),
+              lat: location.latitude,
+              lng: location.longitude,
+            ) ??
+            const [],
+      ),
     );
 
     // Position, published on CHANGE only. Sits here rather than inside the
@@ -2275,7 +2494,7 @@ class GeofenceChainService {
             atStation != _lastPublishedAtStation)) {
       _lastPublishedIndex = reached;
       _lastPublishedAtStation = atStation;
-      onProgress?.call(reached, atStation);
+      _guard('progress', () => onProgress?.call(reached, atStation));
     }
 
     final now = DateTime.now();
@@ -2296,31 +2515,39 @@ class GeofenceChainService {
       // same shape the audio-interruption path already uses: replay_ride.dart
       // parses SPEAK lines to reconstruct a ride, and a dropped one would
       // change how old logs replay.
-      if (!_announceEveryStation && !_mustAlwaysSpeak(announcement)) {
-        _log('SPEAK withheld: announce-every-station is off.');
-      } else {
-        final clip = _clipForAnnouncement(announcement);
-        if (clip != null) {
-          _enqueueClip(clip, floorText: announcement.text);
+      _guard('announcement', () {
+        if (!_announceEveryStation && !_mustAlwaysSpeak(announcement)) {
+          _log('SPEAK withheld: announce-every-station is off.');
         } else {
-          unawaited(_speak(announcement.text));
+          final clip = _clipForAnnouncement(announcement);
+          if (clip != null) {
+            _enqueueClip(clip, floorText: announcement.text);
+          } else {
+            unawaited(_speak(announcement.text));
+          }
         }
-      }
+      });
 
       if (announcement.kind == AnnouncementKind.arrival &&
           announcement.stationId == _journey?.destinationStationId) {
         _destinationAnnounced = true;
-        onDestinationReached?.call();
+        _guard('arrival', () => onDestinationReached?.call());
       }
       // The failure the whole product exists to prevent, and the one outcome
       // that must never be lost in an "ended early" bucket.
       if (announcement.kind == AnnouncementKind.overshoot) _overshot = true;
 
-      _handleWindDownActions(
-        _windDown?.onStationEvent(announcement, now) ?? const [],
+      _guard(
+        'wind-down',
+        () => _handleWindDownActions(
+          _windDown?.onStationEvent(announcement, now) ?? const [],
+        ),
       );
-      _handleWakeActions(
-        _wakeEscalation?.onStationEvent(announcement, now) ?? const [],
+      _guard(
+        'wake alarm',
+        () => _handleWakeActions(
+          _wakeEscalation?.onStationEvent(announcement, now) ?? const [],
+        ),
       );
       // The ride is provably moving. Approach and arrival for one station are
       // both crossings here; the engine drops the near-zero segment between
@@ -2332,43 +2559,53 @@ class GeofenceChainService {
       // Thane), and after the destination or an overshoot pin there are no more
       // stations to cross at all (22 Jul, walking home from Shahad).
       final journey = _journey;
-      _handleHealthActions(
-        _rideHealth?.onStationPassed(
-              now,
-              stationId: announcement.stationId,
-              changeHere:
-                  journey?.interchanges.any(
-                    (i) => i.stationId == announcement.stationId,
-                  ) ??
-                  false,
-              endsWatch:
-                  announcement.kind == AnnouncementKind.overshoot ||
-                  (announcement.kind == AnnouncementKind.arrival &&
-                      announcement.stationId == journey?.destinationStationId),
-            ) ??
-            const [],
+      _guard(
+        'ride health',
+        () => _handleHealthActions(
+          _rideHealth?.onStationPassed(
+                now,
+                stationId: announcement.stationId,
+                changeHere:
+                    journey?.interchanges.any(
+                      (i) => i.stationId == announcement.stationId,
+                    ) ??
+                    false,
+                endsWatch:
+                    announcement.kind == AnnouncementKind.overshoot ||
+                    (announcement.kind == AnnouncementKind.arrival &&
+                        announcement.stationId ==
+                            journey?.destinationStationId),
+              ) ??
+              const [],
+        ),
       );
     }
 
-    _handleWindDownActions(
-      _windDown?.onFix(
-            lat: location.latitude,
-            lng: location.longitude,
-            accuracyM: location.accuracy,
-            speedMps: location.speed,
-            now: now,
-          ) ??
-          const [],
+    _guard(
+      'wind-down',
+      () => _handleWindDownActions(
+        _windDown?.onFix(
+              lat: location.latitude,
+              lng: location.longitude,
+              accuracyM: location.accuracy,
+              speedMps: location.speed,
+              now: now,
+            ) ??
+            const [],
+      ),
     );
-    _handleWakeActions(
-      _wakeEscalation?.onFix(
-            lat: location.latitude,
-            lng: location.longitude,
-            accuracyM: location.accuracy,
-            speedMps: location.speed,
-            now: now,
-          ) ??
-          const [],
+    _guard(
+      'wake alarm',
+      () => _handleWakeActions(
+        _wakeEscalation?.onFix(
+              lat: location.latitude,
+              lng: location.longitude,
+              accuracyM: location.accuracy,
+              speedMps: location.speed,
+              now: now,
+            ) ??
+            const [],
+      ),
     );
   }
 
@@ -2401,30 +2638,56 @@ class GeofenceChainService {
   }
 
   void onTick(DateTime now) {
-    _noteThermalState(now);
+    _guard('thermal', () => _noteThermalState(now));
 
-    _handleWindDownActions(_windDown?.onTick(now) ?? const []);
+    _guard('location recovery', () {
+      if (_journey != null && _locationRecovery.onTick(now)) {
+        unawaited(_reopenLocation());
+      }
+    });
 
-    _handleHealthActions(_rideHealth?.onTick(now) ?? const []);
+    // A call that ends tells nobody without audio focus, so while one runs the
+    // phone is asked on every tick. See [AndroidCallWatch].
+    _guard('call state', () {
+      if (_callWatch.wantsReading(now)) unawaited(_readCallMode());
+    });
 
-    _handleTimeoutActions(
-      _rideTimeout?.onTick(
-            now,
-            wakeLadderLive: _wakeEscalation?.isLadderLive ?? false,
-            windDownLive: _windDownLive,
-          ) ??
-          const [],
+    _guard(
+      'wind-down',
+      () => _handleWindDownActions(_windDown?.onTick(now) ?? const []),
+    );
+
+    _guard(
+      'ride health',
+      () => _handleHealthActions(_rideHealth?.onTick(now) ?? const []),
+    );
+
+    // isAsking, NOT isLadderLive: an alarm that a call has moved to vibration
+    // is still an alarm, and the four-hour end must not cut it off.
+    _guard(
+      'ride timeout',
+      () => _handleTimeoutActions(
+        _rideTimeout?.onTick(
+              now,
+              wakeLadderLive: _wakeEscalation?.isAsking ?? false,
+              windDownLive: _windDownLive,
+            ) ??
+            const [],
+      ),
     );
 
     // Pocket Pulse rides the tick the other engines already use. `announcerBusy`
     // is passed rather than held, because it is a fact about right now: TTS
     // queued or speaking, or a clip queued or playing.
-    _handlePulseActions(
-      _pocketPulse?.onTick(
-            now,
-            announcerBusy: _pendingSpeaks > 0 || _pendingClips > 0,
-          ) ??
-          const [],
+    _guard(
+      'pocket pulse',
+      () => _handlePulseActions(
+        _pocketPulse?.onTick(
+              now,
+              announcerBusy: _pendingSpeaks > 0 || _pendingClips > 0,
+            ) ??
+            const [],
+      ),
     );
 
     // Bench-test safety net: synthesize the ceiling arrival the missing
@@ -2454,7 +2717,10 @@ class GeofenceChainService {
       }
     }
 
-    _handleWakeActions(_wakeEscalation?.onTick(now) ?? const []);
+    _guard(
+      'wake alarm',
+      () => _handleWakeActions(_wakeEscalation?.onTick(now) ?? const []),
+    );
 
     // The tone watchdog (15 Jul iOS bench: TTS finishing could kill the
     // shared session and the looping tone with it, leaving ~13 silent
@@ -2593,6 +2859,7 @@ class GeofenceChainService {
 
   void _onRawLocationError(Object error, StackTrace stackTrace) {
     _log('Raw location stream error: $error');
+    _locationRecovery.onTrouble(DateTime.now());
   }
 
   void _onGeofenceError(Object error, StackTrace stackTrace) {
@@ -2616,10 +2883,17 @@ class GeofenceChainService {
   void _log(String message) {
     dev.log(message, name: 'GeofenceChain');
     onLog(message);
-    _logFile?.writeAsStringSync(
-      '${DateTime.now().toIso8601String()} $message\n',
-      mode: FileMode.append,
-      flush: true,
-    );
+    // A LOG LINE MAY NEVER COST THE RIDE. Every fix writes one before anything
+    // else happens, so a write that throws (the phone is full) stopped every
+    // engine behind it, the wake alarm included, for as long as it stayed full.
+    try {
+      _logFile?.writeAsStringSync(
+        '${DateTime.now().toIso8601String()} $message\n',
+        mode: FileMode.append,
+        flush: true,
+      );
+    } on FileSystemException {
+      // Tried again on the next line. Storage can come back mid-ride.
+    }
   }
 }

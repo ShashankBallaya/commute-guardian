@@ -10,7 +10,11 @@ import 'package:vibration/vibration.dart';
 /// spike's throwaway ladder logic. It decides nothing; the engine says what
 /// to do and this does it.
 class WakeAlertOutput {
-  WakeAlertOutput({required this.log, this.onIosToneCommand, this.onIosVibrate});
+  WakeAlertOutput({
+    required this.log,
+    this.onIosToneCommand,
+    this.onIosVibrate,
+  });
 
   final void Function(String message) log;
 
@@ -81,6 +85,12 @@ class WakeAlertOutput {
   /// a native player object created for nothing on every ride. It also makes
   /// the vibration burst testable off-device: a test that never plays a tone
   /// never constructs one.
+  /// What the tone should be at now, null when it should be silent. Starting a
+  /// player takes several calls into the phone, and the rider can answer in
+  /// between, so the start checks this again when it is done.
+  double? _wantedVolume;
+  bool _starting = false;
+
   AudioPlayer? _playerOrNull;
   AudioPlayer get _player => _playerOrNull ??= AudioPlayer();
 
@@ -111,6 +121,9 @@ class WakeAlertOutput {
       }
       return;
     }
+    _wantedVolume = volume;
+    // Already on its way. It reads [_wantedVolume] when it arrives.
+    if (_starting) return;
     if (_player.state == PlayerState.playing) {
       try {
         await _player.setVolume(volume);
@@ -119,16 +132,42 @@ class WakeAlertOutput {
       }
       return;
     }
+    _starting = true;
     try {
       await _player.setAudioContext(_alarmContext);
       await _player.setReleaseMode(ReleaseMode.loop);
       await _player.setVolume(volume);
-      await _player.play(AssetSource('audio/wake_alarm.wav'));
-      log('WAKE tone playing at ${volume.toStringAsFixed(1)}.');
+      if (_wantedVolume == null) {
+        log('WAKE tone not started, it was answered first.');
+        return;
+      }
+      // SHORTER THAN THE PLUGIN'S OWN 30 s, because the tick tries again every
+      // five and a start that hangs must not stand in the way of the next one.
+      await _player
+          .play(AssetSource('audio/wake_alarm.wav'))
+          .timeout(const Duration(seconds: 5));
+      // ANSWERED WHILE IT WAS STARTING. The stop ran before there was anything
+      // to stop, and without this the alarm would play on with no ladder
+      // behind it and nothing left that could end it.
+      final wanted = _wantedVolume;
+      if (wanted == null) {
+        await _player.stop();
+        log('WAKE tone stopped, it was answered while starting.');
+        return;
+      }
+      if (wanted != volume) await _player.setVolume(wanted);
+      log('WAKE tone playing at ${wanted.toStringAsFixed(1)}.');
     } catch (error) {
       // The ladder keeps climbing without the tone: TTS and vibration still
       // escalate, and the log shows exactly what needs fixing.
       log('WAKE tone failed to start: $error');
+      // A fresh player for the next try. One that hung could still begin on
+      // its own later, after the rider has answered.
+      final failed = _playerOrNull;
+      _playerOrNull = null;
+      failed?.dispose().ignore();
+    } finally {
+      _starting = false;
     }
   }
 
@@ -150,6 +189,7 @@ class WakeAlertOutput {
       iosTone('stopTone', 0);
       return;
     }
+    _wantedVolume = null;
     try {
       await _player.stop();
     } catch (error) {

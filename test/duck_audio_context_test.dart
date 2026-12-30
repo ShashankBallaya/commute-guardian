@@ -67,7 +67,8 @@ void main() {
       expect(
         omitted.options,
         isNot(contains(ap.AVAudioSessionOptions.mixWithOthers)),
-        reason: 'if audioplayers ever defaults to mixing, the clip fix is '
+        reason:
+            'if audioplayers ever defaults to mixing, the clip fix is '
             'redundant and this test says so',
       );
 

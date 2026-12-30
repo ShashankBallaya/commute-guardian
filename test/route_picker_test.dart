@@ -41,7 +41,7 @@ void main() {
   Widget wrapSheet(List<RouteOption> options, {List<String>? chosen}) =>
       MaterialApp(
         home: Scaffold(
-          backgroundColor: Palette.ground,
+          backgroundColor: Palette.dark.ground,
           body: RoutePickerSheet(
             destinationName: 'CSMT',
             options: options,

@@ -26,7 +26,17 @@ import 'dart:async';
 /// built under the test binding, so anything decided inside it can only be
 /// checked by reading its source back. This can be checked by running it.
 class AudioQueue {
-  AudioQueue({this.onLog});
+  AudioQueue({this.onLog, this.longestJob = const Duration(seconds: 90)});
+
+  /// How long one line may hold the queue before the next one goes ahead.
+  ///
+  /// THE LAST RESORT. Speech and clips carry shorter limits of their own, but
+  /// they only cover the wait for the END of the sound. Opening the audio
+  /// session and starting a player are calls into the phone with no limit, and
+  /// one that never answers would silence every later line of the ride, the
+  /// wake ladder's included. Longer than the longest line with its fallback,
+  /// so it can only fire on a job that is dead.
+  final Duration longestJob;
 
   /// Where the queue says what it did. Optional, because the queue must run in
   /// a test with no ride behind it.
@@ -81,7 +91,13 @@ class AudioQueue {
       while (_waiting.isNotEmpty) {
         final job = _waiting.removeAt(0);
         try {
-          await job.run();
+          await job.run().timeout(
+            longestJob,
+            onTimeout: () => onLog?.call(
+              'AUDIO job still not done after ${longestJob.inSeconds}s, '
+              'the queue moves on.',
+            ),
+          );
         } catch (error) {
           onLog?.call('AUDIO job failed, queue continues: $error');
         } finally {

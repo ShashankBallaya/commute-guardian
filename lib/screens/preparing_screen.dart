@@ -1,137 +1,667 @@
 import 'package:flutter/material.dart';
 
+import '../services/route_legs.dart';
 import '../theme/palette.dart';
 import '../theme/type_scale.dart';
+import '../widgets/app_buttons.dart';
+import '../widgets/balanced_text.dart';
 import '../widgets/fill_or_scroll.dart';
-import '../widgets/primary_button.dart';
-import '../widgets/pressable.dart';
+import '../widgets/position_dot.dart';
+import '../widgets/station_name.dart';
+import '../widgets/swap.dart';
 
-/// Screen 3, Preparing. The moment the rider hands the ride over to their
-/// pocket.
+/// Screen 3, the start of a ride. The moment the rider hands the ride over to
+/// their pocket. `preparing_flow.dart` picks between its states:
 ///
-/// THIS SCREEN DOES NOT APPEAR ON A NORMAL RIDE, and that is the design, not a
-/// gap. Screen 1 asks for a fix the moment it opens (see HomeScreen._locateOnce),
-/// so by the time a destination is picked the fix is usually already held, and
-/// what remains (planning the route, building the engines, arming the chain) is
-/// milliseconds of on-device work against bundled JSON. A progress screen there
-/// would flash and vanish, which is worse than not existing. So this appears
-/// only when there is a real wait or a real problem.
+///   A. Finding you, then the commit window: [StartingScreen], one screen in
+///      two moments, so the picture carries on instead of being replaced.
+///   B. Cannot locate, [CannotLocateScreen].
+///   C. Background location refused, [BackgroundLocationScreen].
+///   D. Earphones or volume, [PreflightScreen].
 ///
-/// DIRECTION IS NOT A STEP. It cannot resolve until the train has physically
-/// crossed a station, which is minutes away and cannot happen on the platform,
-/// so it is shown as something that happens later and never gates the exit.
-/// Drawn as a pending row it would be a promise the screen cannot keep.
+/// STILL OPEN ON STATE D, and it is a real one. `alarmVolume()` reads the
+/// volume of the CURRENT OUTPUT ROUTE. With earphones connected it describes
+/// the earphones and says nothing about the phone's own speaker, which is what
+/// the alarm falls back to if they run out of battery mid-ride.
+
+/// What the app checked before a ride, in words a rider can act on.
+class StartCheck {
+  const StartCheck(this.label, {this.good = true});
+
+  final String label;
+
+  /// False draws a mark to look at, never a tick. The ride starts all the
+  /// same: the rider was warned one screen earlier and chose to go.
+  final bool good;
+}
+
+/// Finding the rider, and then the commit window: three seconds in which the
+/// ride has not started yet and can be taken back for nothing.
 ///
-/// The route promise sits at the top because it is the contract the rider is
-/// about to trust with their sleep, and the last chance to catch a wrong pick.
-/// That matters more here than it sounds: Kalyan and Kalwa are one fat-finger
-/// apart in the picker, and the failure mode is waking up in the wrong town.
+/// WHY THE WINDOW EXISTS. Kalyan and Kalwa are one fat finger apart in the
+/// picker and the failure mode is waking up in the wrong town. After the ride
+/// is real, undoing it costs a junk History row. Here a mis-tap never becomes a
+/// ride at all.
 ///
-/// ALL FOUR STATES ARE DRAWN, and `preparing_flow.dart` is the thing that
-/// picks between them:
+/// THE DOT IS THE CLOCK. It runs the whole line from the rider's station to
+/// their stop in exactly the time that is left to cancel, LINEARLY, because any
+/// easing would misstate how long that is. It is also the ride in miniature:
+/// every name it passes is a station the phone is about to watch for.
 ///
-///   A. The wait for a fix, [PreparingScreen], frame approved 29 Jul 2026.
-///   B. Cannot locate, [CannotLocateScreen], same day.
-///   C. Background location refused, `BackgroundLocationScreen`.
-///   D. Earphones or volume, `PreflightScreen`, which is where the alarm
-///      volume check built on 11 Aug 2026 reaches the rider.
+/// IT SPEAKS, and that is the half that matters most. A rider who taps and
+/// pockets the phone never sees this, so the catch arrives through the
+/// earphones. See [CommitAnnouncer].
 ///
-/// This block said C and D were "specified but not drawn yet" until 12 Aug
-/// 2026, months after both were built, and on that day it made me tell the
-/// owner the volume warning did not exist. A stale doc is worse than none: it
-/// is trusted exactly like the code and cannot be run.
-///
-/// STILL OPEN ON STATE D, and it is a real one. `alarmVolume()` reads
-/// `AVAudioSession.outputVolume`, which is the volume of the CURRENT OUTPUT
-/// ROUTE. With earphones connected it describes the earphones and says nothing
-/// about the phone's own speaker, which is what the alarm falls back to if they
-/// run out of battery mid-ride. The rider is told "Volume is low" or nothing at
-/// all, on a reading that may not apply to the thing that has to wake them.
-/// This screen already knows whether earphones are connected, so it has what it
-/// needs to say which device it measured.
-class PreparingScreen extends StatelessWidget {
-  const PreparingScreen({
+/// EVERY TICK IS A READING. Nothing on this screen is staged progress: a
+/// reading the phone would not give is left out rather than guessed.
+class StartingScreen extends StatelessWidget {
+  const StartingScreen({
     super.key,
     required this.originName,
     required this.destinationName,
-    required this.steps,
+    required this.remaining,
     required this.onCancel,
+    this.viaLabel,
+    this.stops = const [],
+    this.lineId,
+    this.lastRideMinutes,
+    this.gps,
+    this.sound,
   });
 
-  /// Null until the fix lands. State A exists precisely because the origin is
-  /// not known yet, so the promise cannot assume one.
+  /// Null until the fix lands.
   final String? originName;
   final String destinationName;
 
-  /// In display order. Progress on the ring is derived from these rather than
-  /// timed: we know how many steps are done, so a spinner would be theatre, and
-  /// faked progress is not a trade worth making in an app someone sleeps on.
-  final List<PrepStep> steps;
+  /// "via Thane", or null for a ride with no change in it.
+  ///
+  /// THE WINDOW NAMES THE CORRIDOR on every ride with a change, because the
+  /// corridor is where the rider will be woken. IT IS TEXT, NOT A CONTROL: the
+  /// choice belongs to the step before this one, where there is time to read.
+  final String? viaLabel;
 
-  /// The way out. A rider whose fix hangs must never be trapped watching a ring.
+  /// Runs 1.0 to 0.0 over the window. Owned by the flow, so the thing that
+  /// commits the ride and the thing the rider watches cannot disagree. NULL
+  /// WHILE THE APP IS STILL FINDING THE RIDER, when there is nothing to count.
+  final Animation<double>? remaining;
+
+  /// The stations of the ride, both ends included. Empty before there is a plan.
+  final List<RouteStop> stops;
+
+  /// The line to draw in before [stops] says better.
+  final String? lineId;
+
+  /// How long this same ride took last time, or null if it was never ridden.
+  final int? lastRideMinutes;
+
+  final StartCheck? gps;
+  final StartCheck? sound;
+
   final VoidCallback onCancel;
 
-  /// Real progress, with a step that is IN FLIGHT counted as half.
-  ///
-  /// Counting only finished steps looked right in a test and was wrong on a
-  /// phone (29 Jul 2026): in state A nothing is finished yet, so the ring drew
-  /// no arc at all and "Getting ready" sat under an empty circle, which reads
-  /// as nothing happening rather than as work under way. Half credit is still
-  /// honest, because the step genuinely is part done, and it never invents a
-  /// completion the app has not reached.
-  double get _progress {
-    if (steps.isEmpty) return 0;
-    var earned = 0.0;
-    for (final step in steps) {
-      earned += switch (step.status) {
-        PrepStatus.done => 1.0,
-        PrepStatus.active => 0.5,
-        PrepStatus.pending => 0.0,
-      };
-    }
-    return earned / steps.length;
-  }
+  bool get _finding => remaining == null;
 
   @override
   Widget build(BuildContext context) {
-    return _PreparingScaffold(
-      originName: originName,
-      destinationName: destinationName,
-      middle: Column(
-        mainAxisSize: MainAxisSize.min,
+    final color = context.palette.line(stops.firstOrNull?.lineId ?? lineId);
+    final scale = MediaQuery.textScalerOf(context).scale(1);
+    return Scaffold(
+      body: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(22, 16, 22, 16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(
+                child: LayoutBuilder(
+                  builder: (context, box) {
+                    // What the words around the line need, so the line can
+                    // take the rest. Where this is wrong it scrolls.
+                    final words = 270 * scale;
+                    return SingleChildScrollView(
+                      physics: const ClampingScrollPhysics(),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          _RouteTitle(
+                            originName: originName,
+                            destinationName: destinationName,
+                          ),
+                          const SizedBox(height: 4),
+                          _facts(context),
+                          const SizedBox(height: 24),
+                          _RideLine(
+                            stops: stops,
+                            destinationName: destinationName,
+                            color: color,
+                            remaining: remaining,
+                            width: box.maxWidth,
+                            room: (box.maxHeight - words).clamp(
+                              96.0,
+                              double.infinity,
+                            ),
+                          ),
+                          const SizedBox(height: 22),
+                          Swap(
+                            alignment: Alignment.centerLeft,
+                            child: _Headline(
+                              _finding
+                                  ? 'Getting ready'
+                                  : 'Starting Travel Mode',
+                              key: ValueKey(_finding),
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                          _CheckRow(
+                            waiting: 'GPS',
+                            check: gps,
+                            at: 150,
+                            color: color,
+                            remaining: remaining,
+                          ),
+                          _CheckRow(
+                            waiting: 'Sound',
+                            check: sound,
+                            at: 500,
+                            color: color,
+                            remaining: remaining,
+                          ),
+                          _CheckRow(
+                            waiting: 'Wake-up alarm',
+                            // One station before, because that is what the
+                            // engine does (see wake_copy_guard_test). On a
+                            // ride of one stop the station before is the one
+                            // the rider is standing at, so no number is given.
+                            check: StartCheck(
+                              stops.length > 2
+                                  ? 'Wakes you 1 station before '
+                                        '$destinationName'
+                                  : 'Wakes you before $destinationName',
+                            ),
+                            at: 850,
+                            color: color,
+                            remaining: remaining,
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+              ),
+              const SizedBox(height: 10),
+              AppButton(
+                key: Key(_finding ? 'preparing_cancel' : 'starting_cancel'),
+                label: 'Cancel',
+                tone: ButtonTone.quiet,
+                onTap: onCancel,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _facts(BuildContext context) {
+    final style = TextStyle(
+      fontSize: TypeScale.label,
+      height: 1.3,
+      fontWeight: FontWeight.w600,
+      color: context.palette.textSoft,
+    );
+    if (_finding) {
+      return Text('This can take a few seconds indoors', style: style);
+    }
+    final count = stops.length - 1;
+    final facts = [
+      if (count > 0)
+        Text(count == 1 ? '1 station' : '$count stations', style: style),
+      if (viaLabel case final via?)
+        Text(via, key: const Key('starting_via'), style: style),
+      if (lastRideMinutes case final minutes?)
+        Text('$minutes min last time', style: style),
+    ];
+    return Wrap(
+      children: [
+        for (final (i, fact) in facts.indexed) ...[
+          if (i > 0) Text(' • ', style: style),
+          fact,
+        ],
+      ],
+    );
+  }
+}
+
+/// The ride as a line of stations, with the rider's dot on it.
+class _RideLine extends StatelessWidget {
+  const _RideLine({
+    required this.stops,
+    required this.destinationName,
+    required this.color,
+    required this.remaining,
+    required this.width,
+    required this.room,
+  });
+
+  final List<RouteStop> stops;
+  final String destinationName;
+  final Color color;
+  final Animation<double>? remaining;
+  final double width;
+  final double room;
+
+  static const _x = 13.0;
+  static const _top = 17.0;
+  static const _textX = 40.0;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final still = MediaQuery.disableAnimationsOf(context);
+    final scale = MediaQuery.textScalerOf(context).scale(1);
+    final fit = StationFit.of(
+      context,
+      destinationName,
+      width: width - _textX,
+      largest: TypeScale.destination,
+    );
+    final count = stops.length < 2 ? 2 : stops.length;
+    // The stop's name is centred on its ring by its first line.
+    final below = fit.height - fit.lineHeight / 2;
+    final natural = 33.0 * scale * (count - 1) + 12;
+    final longest = room - _top - below;
+    final last =
+        _top +
+        (count == 2 ? 90.0 : natural).clamp(
+          60.0,
+          longest < 60 ? 60.0 : longest,
+        );
+    final gap = (last - _top - 12) / (count - 1);
+    double yOf(int i) => i == count - 1 ? last : _top + gap * i;
+
+    // EVERY NAME, OR ONLY THE ONES THAT MATTER. A forty station ride has no
+    // room for forty names, so it keeps the start, the changes and the stop.
+    final every = gap >= 23 * scale;
+    var lastLabel = double.negativeInfinity;
+    final named = <int>{};
+    for (var i = 0; i < stops.length - 1; i++) {
+      final fits =
+          yOf(i) - lastLabel >= 23 * scale && last - yOf(i) >= 26 * scale;
+      if ((every || i == 0 || stops[i].isChange) && fits) {
+        named.add(i);
+        lastLabel = yOf(i);
+      }
+    }
+
+    final colors = [
+      for (var i = 0; i < count - 1; i++)
+        i < stops.length && stops[i].lineId != null
+            ? palette.line(stops[i].lineId)
+            : color,
+    ];
+    // The dot is on whichever line it has reached.
+    Color colorAt(double y) {
+      for (var i = colors.length - 1; i > 0; i--) {
+        if (y >= yOf(i)) return colors[i];
+      }
+      return colors.first;
+    }
+
+    final clock = remaining;
+
+    Widget draw(double passed) {
+      final here = clock == null || still
+          ? _top
+          : _top + (last - _top) * passed;
+      final elapsedMs = passed * 3000;
+      final shown = clock == null
+          ? 0.0
+          : Curves.easeOutQuart.transform((elapsedMs / 200).clamp(0.0, 1.0));
+      return Stack(
+        clipBehavior: Clip.none,
         children: [
-          _ProgressRing(value: _progress),
-          const SizedBox(height: 26),
-          const Text(
-            'Getting ready',
-            style: TextStyle(
-              fontSize: TypeScale.heading,
-              fontWeight: FontWeight.w600,
-              color: Palette.text,
+          Positioned.fill(
+            child: CustomPaint(
+              painter: _RailPainter(
+                ys: [for (var i = 0; i < count; i++) yOf(i)],
+                colors: colors,
+                ringed: clock != null && gap >= 12,
+                changes: [
+                  for (final (i, stop) in stops.indexed)
+                    if (stop.isChange) i,
+                ],
+                // With reduced motion the dot stays put and the line fills: the
+                // time left is information, the travel is not.
+                filledTo: clock == null ? _top : _top + (last - _top) * passed,
+                palette: palette,
+              ),
             ),
           ),
-          const SizedBox(height: 26),
-          _StepCard(steps: steps),
+          if (clock == null)
+            _label(
+              _top,
+              'Finding you',
+              palette.text,
+              TypeScale.stop,
+              FontWeight.w700,
+              1,
+              0,
+            )
+          else
+            for (final (n, i) in named.indexed)
+              _label(
+                yOf(i),
+                stops[i].name,
+                palette.textSoft,
+                TypeScale.button,
+                FontWeight.w600,
+                Curves.easeOutQuart.transform(
+                  ((elapsedMs - 40 * (n > 8 ? 8 : n)) / 220).clamp(0.0, 1.0),
+                ),
+                still ? 0 : 1 - shown,
+              ),
+          Positioned(
+            left: _x - 17,
+            top: here - 17,
+            child: PositionDot(color: colorAt(here), radius: 8.5, ring: 17),
+          ),
+        ],
+      );
+    }
+
+    return SizedBox(
+      height: last + below,
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          Positioned.fill(
+            child: clock == null
+                ? draw(0)
+                : RepaintBoundary(
+                    child: AnimatedBuilder(
+                      animation: clock,
+                      builder: (_, _) => draw(1 - clock.value),
+                    ),
+                  ),
+          ),
+          Positioned(
+            left: _textX,
+            right: 0,
+            top: last - fit.lineHeight / 2,
+            child: Text(
+              destinationName,
+              style: fit.style.copyWith(color: palette.text),
+            ),
+          ),
         ],
       ),
-      bottom: _PlainButton(
-        key: const Key('preparing_cancel'),
-        label: 'Cancel',
-        onTap: onCancel,
+    );
+  }
+
+  Widget _label(
+    double y,
+    String text,
+    Color color,
+    double size,
+    FontWeight weight,
+    double opacity,
+    double slide,
+  ) => Positioned(
+    left: _textX + 6 * slide,
+    right: 0,
+    top: y - 30,
+    height: 60,
+    child: Align(
+      alignment: Alignment.centerLeft,
+      child: Opacity(
+        opacity: opacity,
+        child: Text(
+          text,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontSize: size,
+            height: 1.1,
+            fontWeight: weight,
+            color: color,
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+class _RailPainter extends CustomPainter {
+  const _RailPainter({
+    required this.ys,
+    required this.colors,
+    required this.ringed,
+    required this.changes,
+    required this.filledTo,
+    required this.palette,
+  });
+
+  final List<double> ys;
+  final List<Color> colors;
+  final bool ringed;
+  final List<int> changes;
+  final double filledTo;
+  final Palette palette;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const x = _RideLine._x;
+    for (var i = 0; i < colors.length; i++) {
+      canvas.drawLine(
+        Offset(x, ys[i]),
+        Offset(x, ys[i + 1]),
+        Paint()
+          ..color = palette.ahead(colors[i])
+          ..strokeWidth = 3,
+      );
+      if (filledTo > ys[i]) {
+        canvas.drawLine(
+          Offset(x, ys[i]),
+          Offset(x, filledTo < ys[i + 1] ? filledTo : ys[i + 1]),
+          Paint()
+            ..color = colors[i]
+            ..strokeWidth = 4,
+        );
+      }
+    }
+    void ring(double y, double r, double w, Color color) => canvas
+      ..drawCircle(Offset(x, y), r, Paint()..color = palette.ground)
+      ..drawCircle(
+        Offset(x, y),
+        r,
+        Paint()
+          ..color = color
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = w,
+      );
+    for (var i = 0; i < ys.length - 1; i++) {
+      final change = changes.contains(i);
+      if (!ringed && !change && i > 0) continue;
+      ring(
+        ys[i],
+        change ? 6 : 5,
+        2.5,
+        change
+            ? palette.text
+            : filledTo >= ys[i]
+            ? colors[i]
+            : palette.ahead(colors[i]),
+      );
+    }
+    ring(ys.last, 9.5, 4, colors.last);
+  }
+
+  @override
+  bool shouldRepaint(_RailPainter old) =>
+      old.filledTo != filledTo ||
+      old.palette != palette ||
+      old.ringed != ringed ||
+      old.ys.length != ys.length ||
+      old.ys.last != ys.last;
+}
+
+/// One check: its name while it waits, its answer once the clock reaches it.
+class _CheckRow extends StatelessWidget {
+  const _CheckRow({
+    required this.waiting,
+    required this.check,
+    required this.at,
+    required this.color,
+    required this.remaining,
+  });
+
+  final String waiting;
+
+  /// Null when the phone would not give a reading: the row says nothing.
+  final StartCheck? check;
+
+  /// Milliseconds into the window. The answers are all known before it opens;
+  /// they arrive one after another so that three of them can be read.
+  final int at;
+  final Color color;
+  final Animation<double>? remaining;
+
+  @override
+  Widget build(BuildContext context) {
+    final clock = remaining;
+    if (clock == null) return _row(context, false);
+    if (check == null) return const SizedBox.shrink();
+    return AnimatedBuilder(
+      animation: clock,
+      builder: (context, _) => _row(context, (1 - clock.value) * 3000 >= at),
+    );
+  }
+
+  Widget _row(BuildContext context, bool answered) {
+    final palette = context.palette;
+    final check = this.check;
+    final good = check?.good ?? true;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 6),
+      child: Swap(
+        alignment: Alignment.centerLeft,
+        child: Row(
+          key: ValueKey(answered),
+          children: [
+            CustomPaint(
+              size: const Size(26, 24),
+              painter: MarkPainter(
+                answered
+                    ? (good ? StepMark.done : StepMark.look)
+                    : StepMark.waiting,
+                color: color,
+                palette: palette,
+              ),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Text(
+                answered ? check!.label : waiting,
+                style: TextStyle(
+                  fontSize: TypeScale.body,
+                  height: 1.25,
+                  fontWeight: FontWeight.w600,
+                  color: answered ? palette.text : palette.textSoft,
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
 }
 
+enum StepMark { waiting, done, look }
+
+/// A tick in the line's colour, a ring to say "look at this", or a small empty
+/// ring for something still to come.
+class MarkPainter extends CustomPainter {
+  const MarkPainter(
+    this.mark, {
+    required this.color,
+    required this.palette,
+    this.centre,
+    this.above = false,
+    this.below = false,
+  });
+
+  final StepMark mark;
+  final Color color;
+  final Palette palette;
+
+  /// Where the mark sits, or the middle of the box.
+  final Offset? centre;
+
+  /// Whether the line runs on past this mark, for a list drawn as a line.
+  final bool above;
+  final bool below;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final c = centre ?? size.center(Offset.zero);
+    final rail = Paint()
+      ..color = palette.ahead(color)
+      ..strokeWidth = 3;
+    if (above) canvas.drawLine(Offset(c.dx, 0), c, rail);
+    if (below) canvas.drawLine(c, Offset(c.dx, size.height), rail);
+    Paint pen(Color color, double width) => Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = width
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    switch (mark) {
+      case StepMark.waiting:
+        canvas
+          ..drawCircle(c, 5, Paint()..color = palette.ground)
+          ..drawCircle(c, 5, pen(palette.ahead(color), 2.5));
+      case StepMark.done:
+        canvas
+          ..drawCircle(c, 10.5, Paint()..color = color)
+          ..drawPath(
+            Path()
+              ..moveTo(c.dx - 4.6, c.dy + 0.4)
+              ..lineTo(c.dx - 1.3, c.dy + 3.7)
+              ..lineTo(c.dx + 4.8, c.dy - 3),
+            pen(palette.onFill, 2.4),
+          );
+      case StepMark.look:
+        canvas
+          ..drawCircle(c, 10.5, Paint()..color = palette.ground)
+          ..drawCircle(c, 10.5, pen(palette.text, 2.5))
+          ..drawLine(
+            c.translate(0, -5),
+            c.translate(0, 1),
+            pen(palette.text, 2.6),
+          )
+          ..drawLine(
+            c.translate(0, 5),
+            c.translate(0, 5.1),
+            pen(palette.text, 2.6),
+          );
+    }
+  }
+
+  @override
+  bool shouldRepaint(MarkPainter old) =>
+      old.mark != mark ||
+      old.color != color ||
+      old.palette != palette ||
+      old.above != above ||
+      old.below != below;
+}
+
 /// Screen 3 state B. The fix did not land.
 ///
 /// NOT AN ERROR, and it must not read as one. Standing under a station roof is
-/// the ordinary case in Mumbai, and the status chip's own comment calls a single
-/// fix attempt "a coin flip indoors on an old phone". The copy therefore says
-/// what to DO rather than what went wrong.
-///
-/// No ring here on purpose: a ring implies progress toward something, and
-/// nothing progresses until the rider acts.
+/// the ordinary case in Mumbai. The copy says what to DO rather than what went
+/// wrong.
 class CannotLocateScreen extends StatelessWidget {
   const CannotLocateScreen({
     super.key,
@@ -139,104 +669,59 @@ class CannotLocateScreen extends StatelessWidget {
     required this.destinationName,
     required this.onRetry,
     required this.onSetStation,
+    this.lineId,
   });
 
-  /// Null until the fix lands. State A exists precisely because the origin is
-  /// not known yet, so the promise cannot assume one.
   final String? originName;
   final String destinationName;
+  final String? lineId;
 
   final VoidCallback onRetry;
 
   /// The escape hatch. The rider always knows which station they are standing
   /// on, even when the phone does not.
   ///
-  /// NOTE: this implies a manual origin picker that DOES NOT EXIST yet. Origin
-  /// is currently only ever detected, never picked, which is why SavedRoute
-  /// stores no origin. The callback is real; what it opens is not built.
+  /// NOTE: this implies a manual origin picker that DOES NOT EXIST yet. The
+  /// callback is real; what it opens is not built.
   final VoidCallback onSetStation;
 
-  /// The pin red from the state B frame (29 Jul 2026).
-  ///
-  /// DELIBERATELY LOCAL, not added to [Palette]. It contradicts the palette's
-  /// own written rule that there is no status red, settled 28 Jul 2026, so it
-  /// stays scoped to this screen until that decision is explicitly reopened.
-  /// One line to revert: swap for Palette.textDim(0.35).
-  static const _pinRed = Color(0xFFDF4B58);
-
   @override
-  Widget build(BuildContext context) {
-    return _PreparingScaffold(
-      originName: originName,
-      destinationName: destinationName,
-      middle: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 78,
-            height: 78,
-            decoration: BoxDecoration(
-              color: Palette.surface,
-              shape: BoxShape.circle,
-              border: Border.all(color: Palette.hairline),
-            ),
-            child: const Icon(Icons.place, color: _pinRed, size: 30),
-          ),
-          const SizedBox(height: 24),
-          const Text(
-            "We can't find you yet",
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: TypeScale.heading,
-              fontWeight: FontWeight.w700,
-              color: Palette.text,
-            ),
-          ),
-          const SizedBox(height: 12),
-          Text(
-            'GPS is slow under a station roof. Move toward a door, or set your '
-            "station by hand and we'll take it from there.",
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: TypeScale.label,
-              height: 1.45,
-              color: Palette.textDim(0.55),
-            ),
-          ),
-        ],
+  Widget build(BuildContext context) => _MessageScaffold(
+    originName: originName,
+    destinationName: destinationName,
+    headline: "We can't find you yet",
+    body: const _Advice(
+      TextSpan(
+        text:
+            'GPS is slow under a station roof. Move toward a door, or set '
+            "your station by hand and we'll take it from there.",
       ),
-      bottom: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          PrimaryButton(
-            key: const Key('cannot_locate_retry'),
-            label: 'Try again',
-            onTap: onRetry,
-          ),
-          const SizedBox(height: 12),
-          PrimaryButton(
-            key: const Key('cannot_locate_set_station'),
-            label: 'Set my station',
-            filled: false,
-            onTap: onSetStation,
-          ),
-        ],
+    ),
+    actions: [
+      AppButton(
+        key: const Key('cannot_locate_retry'),
+        label: 'Try again',
+        tone: ButtonTone.tint,
+        line: context.palette.line(lineId),
+        onTap: onRetry,
       ),
-    );
-  }
+      const SizedBox(height: 12),
+      AppButton(
+        key: const Key('cannot_locate_set_station'),
+        label: 'Set my station',
+        tone: ButtonTone.quiet,
+        onTap: onSetStation,
+      ),
+    ],
+  );
 }
 
 /// Screen 3 state C. Background location is refused, so the app cannot do its
-/// one job.
+/// one job: with the screen off and the phone in a pocket, nothing watches for
+/// the stop. The Android 11+ two-step permission trap ends here.
 ///
-/// THE ONLY STATE THAT BLOCKS. This is the Android 11+ two-step permission trap
-/// where most users silently drop out, and its consequence is exact: with the
-/// screen off and the phone in a pocket, nothing watches for the stop.
-///
-/// THE CONSEQUENCE IS THE HEADLINE, not the permission name. A rider does not
-/// care what the setting is called, they care that they will sleep past their
-/// stop. The setting names appear in the body, bolded, because that is where
-/// they become instructions rather than jargon.
+/// THE CONSEQUENCE IS THE HEADLINE, not the permission name. The setting names
+/// appear in the body, bolded, because that is where they become instructions.
 class BackgroundLocationScreen extends StatelessWidget {
   const BackgroundLocationScreen({
     super.key,
@@ -244,97 +729,61 @@ class BackgroundLocationScreen extends StatelessWidget {
     required this.destinationName,
     required this.onOpenSettings,
     required this.onStartAnyway,
+    this.lineId,
   });
 
-  /// Null until the fix lands. State A exists precisely because the origin is
-  /// not known yet, so the promise cannot assume one.
   final String? originName;
   final String destinationName;
+  final String? lineId;
 
   final VoidCallback onOpenSettings;
 
-  /// Deliberately available and deliberately quiet. Refusing to run would be
-  /// worse than running degraded: a rider already on a moving train cannot
-  /// always stop to fix settings, and a downgraded ride beats no ride.
+  /// Deliberately available and deliberately quiet. A rider already on a moving
+  /// train cannot always stop to fix settings, and a downgraded ride beats no
+  /// ride.
   final VoidCallback onStartAnyway;
 
   @override
   Widget build(BuildContext context) {
-    return _PreparingScaffold(
+    final strong = TextStyle(
+      fontWeight: FontWeight.w700,
+      color: context.palette.text,
+    );
+    return _MessageScaffold(
       originName: originName,
       destinationName: destinationName,
-      middle: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 78,
-            height: 78,
-            decoration: BoxDecoration(
-              color: Palette.surface,
-              shape: BoxShape.circle,
-              border: Border.all(color: Palette.hairline),
+      headline: "We can't wake you with the screen off",
+      body: _Advice(
+        TextSpan(
+          children: [
+            const TextSpan(text: 'Location is set to '),
+            TextSpan(text: 'While using the app', style: strong),
+            const TextSpan(
+              text:
+                  '. To watch for your stop while the phone is in your '
+                  'pocket, we need ',
             ),
-            // dotAmber, the palette's existing "needs attention" colour, rather
-            // than sampling the frame's orange. They are within a few points of
-            // each other and a new token would not have earned its place.
-            child: const Icon(Icons.lock, color: Palette.dotAmber, size: 30),
-          ),
-          const SizedBox(height: 24),
-          const Text(
-            "We can't wake you with the screen off",
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: TypeScale.heading,
-              fontWeight: FontWeight.w700,
-              color: Palette.text,
-            ),
-          ),
-          const SizedBox(height: 12),
-          Text.rich(
-            TextSpan(
-              children: const [
-                TextSpan(text: 'Location is set to '),
-                TextSpan(
-                  text: 'While using the app',
-                  style: TextStyle(fontWeight: FontWeight.w700),
-                ),
-                TextSpan(
-                  text:
-                      '. To watch for your stop while the phone is in your '
-                      'pocket, we need ',
-                ),
-                TextSpan(
-                  text: 'Allow all the time',
-                  style: TextStyle(fontWeight: FontWeight.w700),
-                ),
-                TextSpan(text: '.'),
-              ],
-            ),
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: TypeScale.label,
-              height: 1.45,
-              color: Palette.textDim(0.55),
-            ),
-          ),
-        ],
+            TextSpan(text: 'Allow all the time', style: strong),
+            const TextSpan(text: '.'),
+          ],
+        ),
       ),
-      bottom: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          PrimaryButton(
-            key: const Key('background_location_settings'),
-            label: 'Open settings',
-            onTap: onOpenSettings,
-          ),
-          const SizedBox(height: 4),
-          _PlainButton(
-            key: const Key('background_location_start_anyway'),
-            label: 'Start anyway',
-            onTap: onStartAnyway,
-          ),
-        ],
-      ),
+      actions: [
+        AppButton(
+          key: const Key('background_location_settings'),
+          label: 'Open settings',
+          tone: ButtonTone.tint,
+          line: context.palette.line(lineId),
+          onTap: onOpenSettings,
+        ),
+        const SizedBox(height: 12),
+        AppButton(
+          key: const Key('background_location_start_anyway'),
+          label: 'Start anyway',
+          tone: ButtonTone.quiet,
+          onTap: onStartAnyway,
+        ),
+      ],
     );
   }
 }
@@ -359,15 +808,15 @@ class PreflightScreen extends StatelessWidget {
     required this.onStart,
     required this.onRecheck,
     this.recheckState = RecheckState.idle,
+    this.lineId,
   });
 
-  /// Null until the fix lands. State A exists precisely because the origin is
-  /// not known yet, so the promise cannot assume one.
   final String? originName;
   final String destinationName;
+  final String? lineId;
 
   /// Warnings carry [PrepStatus.active]; the reassuring row that the stop is
-  /// being watched carries [PrepStatus.done]. A card of pure bad news would
+  /// being watched carries [PrepStatus.done]. A list of pure bad news would
   /// misrepresent a ride that is about to work.
   final List<PrepStep> steps;
 
@@ -407,274 +856,45 @@ class PreflightScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return _PreparingScaffold(
+    final color = context.palette.line(lineId);
+    return _MessageScaffold(
       originName: originName,
       destinationName: destinationName,
-      middle: Column(
+      headline: headlineFor(_warningCount),
+      body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
         children: [
-          Text(
-            headlineFor(_warningCount),
-            style: const TextStyle(
-              fontSize: TypeScale.heading,
-              fontWeight: FontWeight.w700,
-              color: Palette.text,
+          for (final (i, step) in steps.indexed)
+            _StepRow(
+              step: step,
+              color: color,
+              above: i > 0,
+              below: i < steps.length - 1,
             ),
-          ),
-          const SizedBox(height: 16),
-          _StepCard(steps: steps, boldLabels: true),
         ],
       ),
-      bottom: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          PrimaryButton(
-            key: const Key('preflight_start'),
-            label: 'Start the ride',
-            onTap: onStart,
-          ),
-          const SizedBox(height: 4),
-          _PlainButton(
-            key: const Key('preflight_recheck'),
-            label: recheckState.label,
-            // Refuses a second press while it is working or reporting. A
-            // control that can be pressed during its own answer invites the
-            // rider to press it again and see nothing, which is the fault this
-            // whole state machine exists to remove.
-            onTap: recheckState == RecheckState.idle ? onRecheck : null,
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// The shared skeleton: promise pinned to the top, content centred in what is
-/// left, actions in the thumb zone. The bottom-anchored rule is about where
-/// ACTIONS go, which is why state A's Cancel and state B's buttons both sit
-/// here while the reading matter floats.
-/// Screen 3 state E. The commit window: three seconds in which the ride has
-/// not started yet and the rider can take it back for nothing.
-///
-/// WHY IT EXISTS. Every other state of this flow is a PROBLEM. This one is the
-/// ordinary path, and until 26 Aug 2026 the ordinary path had no screen at all:
-/// the gate checked, everything passed, and the ride simply began. That was
-/// right while the only argument for a screen was progress (there is none to
-/// show: the fix is already held and the rest is milliseconds against bundled
-/// JSON). It is wrong once the argument is a MIS-TAP.
-///
-/// Kalyan and Kalwa are one fat-finger apart in the picker and the failure mode
-/// is waking up in the wrong town. Screen 4 and the spoken welcome already
-/// confirm the route, but by then the ride is REAL: undoing it costs a junk
-/// History row and a false `ride_started`, which during the closed beta is the
-/// only install signal this project has. Here, a mis-tap never becomes a ride
-/// at all.
-///
-/// IT SPEAKS, and that is the half that matters most. A rider who taps and
-/// pockets the phone never sees this ring, so the catch arrives through the
-/// earphones: "Starting Travel Mode, from Dadar to Kalyan". Audio is this app's
-/// primary channel and this is the one screen where the eyes-free rider is the
-/// likely rider. See [CommitAnnouncer], and note the invariant it documents:
-/// the utterance always finishes before the service starts.
-///
-/// THE RING DEPLETES LINEARLY, which is not a style choice. It represents time
-/// remaining, and any easing would misstate how long the rider has left to
-/// cancel. It is also the one piece of motion here that survives reduced
-/// motion, because it is the control rather than decoration.
-///
-/// NO NUMERALS IN THE CENTRE, and no destination there either. The Fitness app
-/// counts 3-2-1 because the number IS the information; here the destination is,
-/// and [_PreparingScaffold] already draws the route promise across the top of
-/// every state of this flow. Repeating it inside the ring would be the same
-/// two words twice on a three second screen.
-class StartingScreen extends StatelessWidget {
-  const StartingScreen({
-    super.key,
-    required this.originName,
-    required this.destinationName,
-    required this.remaining,
-    required this.onCancel,
-    this.viaLabel,
-  });
-
-  final String? originName;
-  final String destinationName;
-
-  /// "via Thane", or null for a ride with no change in it.
-  ///
-  /// C7c. THE WINDOW NAMES THE CORRIDOR, and it does so on EVERY multi-change
-  /// ride rather than only on the ones that had a choice. A rider whose journey
-  /// has one route still deserves to know which way she is going; the corridor
-  /// is where her changes are, and the changes are half of what this app
-  /// promised to wake her for.
-  ///
-  /// IT IS TEXT, NOT A CONTROL, and that is the owner's decision. The choice
-  /// belongs to the step before this one, where there is time to read it. A
-  /// tappable row here would put a second decision inside three seconds, and
-  /// three seconds is why the choice was moved out of this screen in the first
-  /// place.
-  final String? viaLabel;
-
-  /// Runs 1.0 to 0.0 over the window. Owned by the flow, not by this widget,
-  /// so the thing that commits the ride and the thing the rider watches are
-  /// driven by one clock and cannot disagree.
-  final Animation<double> remaining;
-
-  final VoidCallback onCancel;
-
-  @override
-  Widget build(BuildContext context) {
-    return _PreparingScaffold(
-      originName: originName,
-      destinationName: destinationName,
-      middle: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          _CountdownRing(remaining: remaining),
-          const SizedBox(height: 26),
-          const Text(
-            'Starting Travel Mode',
-            style: TextStyle(
-              fontSize: TypeScale.heading,
-              fontWeight: FontWeight.w600,
-              color: Palette.text,
-            ),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            // SAYS WHAT HAPPENS IF THEY DO NOTHING. A countdown with no stated
-            // outcome is a screen a rider has to guess at, and this one lasts
-            // three seconds, which is not long enough to guess in.
-            'Your ride begins in a moment. Cancel if this is not your journey.',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: TypeScale.label,
-              height: 1.45,
-              color: Palette.textDim(0.6),
-            ),
-          ),
-          // ABOVE THE SENTENCE IT QUALIFIES WOULD BE WRONG. This is the quiet
-          // confirmation of a decision already taken, not a new instruction, so
-          // it sits last and dim. A rider who wants it will find it; a rider
-          // watching the ring will not be pulled off it.
-          if (viaLabel case final via?) ...[
-            const SizedBox(height: 14),
-            Text(
-              via,
-              key: const Key('starting_via'),
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: TypeScale.caption,
-                // 0.48 against THE SCAFFOLD GROUND this sits on (#0F1722) is
-                // 4.92:1. At the 0.45 it started on it was 4.47:1, under the
-                // 4.5:1 floor for text this size. Naming the surface matters:
-                // the same ink over a card fill measures differently.
-                //
-                // No letterSpacing: `TypeScale` reserves tracking for its two
-                // large sizes, and a hand-set value here would be a fourth
-                // opinion about it.
-                color: Palette.textDim(0.48),
-              ),
-            ),
-          ],
-        ],
-      ),
-      bottom: _PlainButton(
-        key: const Key('starting_cancel'),
-        label: 'Cancel',
-        onTap: onCancel,
-      ),
-    );
-  }
-}
-
-/// The ring that empties while the rider still has a choice.
-class _CountdownRing extends StatelessWidget {
-  const _CountdownRing({required this.remaining});
-
-  final Animation<double> remaining;
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      width: 110,
-      height: 110,
-      child: AnimatedBuilder(
-        animation: remaining,
-        builder: (context, _) => CircularProgressIndicator(
-          value: remaining.value,
-          strokeWidth: 7,
-          strokeCap: StrokeCap.round,
-          backgroundColor: Palette.textDim(0.09),
-          // GREEN, like the ring next door in state A, and NOT crimson. Crimson
-          // means END A RIDE and nothing else may wear it: a crimson ring on
-          // the screen that STARTS one would teach the opposite of the rule the
-          // rest of the app spends its whole palette on.
-          valueColor: const AlwaysStoppedAnimation(Palette.dotGreen),
+      actions: [
+        // The solid one: this is the last press before the ride.
+        AppButton(
+          key: const Key('preflight_start'),
+          label: 'Start the ride',
+          line: color,
+          onTap: onStart,
         ),
-      ),
-    );
-  }
-}
-
-class _PreparingScaffold extends StatelessWidget {
-  const _PreparingScaffold({
-    required this.originName,
-    required this.destinationName,
-    required this.middle,
-    required this.bottom,
-  });
-
-  /// Null until the fix lands. State A exists precisely because the origin is
-  /// not known yet, so the promise cannot assume one.
-  final String? originName;
-  final String destinationName;
-  final Widget middle;
-  final Widget bottom;
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(22, 16, 22, 26),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _Promise(
-                originName: originName,
-                destinationName: destinationName,
-              ),
-              // Centred while it fits, scrollable when it does not. The step
-              // card grows with the font size and the promise above it grows
-              // with the station name, which together ran 56 px past the
-              // bottom of a 320 dp phone (measured 5 Aug 2026). Cancel stays
-              // outside, always reachable: a rider whose fix hangs must never
-              // have to scroll to get out.
-              Expanded(
-                child: FillOrScroll(child: Center(child: middle)),
-              ),
-              bottom,
-            ],
-          ),
+        // Crossfades between its three labels. Refuses a second press while it
+        // is working or reporting: a control that can be pressed during its own
+        // answer invites the rider to press it again and see nothing.
+        // Takes no second press while it is answering the first.
+        QuietAction(
+          key: const Key('preflight_recheck'),
+          label: recheckState.label,
+          onTap: recheckState == RecheckState.idle ? onRecheck : null,
         ),
-      ),
+      ],
     );
   }
 }
 
-/// Full-width action. [filled] is the white primary from the state B frame.
-///
-/// White, not crimson, and that turns out to be RIGHT by the locked rule rather
-/// than in spite of it: crimson is reserved for the action that starts or ends
-/// a journey, and Try again retries a fix. It does introduce a surface this app
-/// has not used before, so it is worth deciding whether it is the app's primary
-/// button everywhere or only here.
-
-/// A text-only action. Available, never encouraged: this is the shape for the
-/// choice we would rather the rider did not make (Start anyway) and for the one
-/// that simply leaves (Cancel).
 /// What "I've fixed it, check again" is saying right now.
 ///
 /// THE PROBE IS TOO FAST TO SEE, which is the whole problem. Reading the
@@ -705,58 +925,13 @@ enum RecheckState {
   final String label;
 }
 
-class _PlainButton extends StatelessWidget {
-  const _PlainButton({super.key, required this.label, required this.onTap});
-
-  final String label;
-
-  /// Null disables the control, which is how the recheck refuses a second press
-  /// while it is answering the first.
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final tap = onTap;
-    final child = Padding(
-      padding: const EdgeInsets.symmetric(vertical: 14),
-      child: Center(
-        // Crossfades between the three labels rather than swapping them. A hard
-        // swap on a line of text reads as a glitch; 160 ms of opacity reads as
-        // the same control changing its mind. Text only, no movement, so it
-        // survives reduced motion unchanged.
-        child: AnimatedSwitcher(
-          duration: const Duration(milliseconds: 160),
-          child: Text(
-            label,
-            // Keyed on the label so the switcher knows the text CHANGED. Without
-            // this it sees one Text widget and animates nothing.
-            key: ValueKey(label),
-            style: TextStyle(
-              fontSize: TypeScale.body,
-              color: Palette.textDim(tap == null ? 0.35 : 0.5),
-            ),
-          ),
-        ),
-      ),
-    );
-
-    // Not wrapped in a Pressable when disabled: a scale-down on a control that
-    // will not act is a lie about what the press did.
-    if (tap == null) return child;
-    return Pressable(onTap: tap, child: child);
-  }
-}
-
 /// What a step is doing right now.
 enum PrepStatus {
-  /// Finished. Counts toward the ring.
+  /// Finished, or fine.
   done,
 
-  /// Working on it. At most one of these, and it carries the amber dot.
+  /// Wrong, and worth a look before the rider dozes off.
   active,
-
-  /// Not started, or (for direction) not startable yet.
-  pending,
 }
 
 class PrepStep {
@@ -771,163 +946,195 @@ class PrepStep {
   final PrepStatus status;
 }
 
-/// The contract, stated in the rider's words.
-class _Promise extends StatelessWidget {
-  const _Promise({required this.originName, required this.destinationName});
+/// The ride at the top, one sentence and its reasons under it, the actions in
+/// the thumb zone. Shared by every state that has something to say.
+class _MessageScaffold extends StatelessWidget {
+  const _MessageScaffold({
+    required this.originName,
+    required this.destinationName,
+    required this.headline,
+    required this.body,
+    required this.actions,
+  });
 
-  /// Null until the fix lands. State A exists precisely because the origin is
-  /// not known yet, so the promise cannot assume one.
+  final String? originName;
+  final String destinationName;
+  final String headline;
+  final Widget body;
+  final List<Widget> actions;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    body: SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(22, 16, 22, 16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            // Scrolls when the words outgrow a small phone. The actions stay
+            // outside it, always reachable.
+            Expanded(
+              child: FillOrScroll(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _RouteTitle(
+                      originName: originName,
+                      destinationName: destinationName,
+                    ),
+                    const SizedBox(height: 4),
+                    // THE CONTRACT the rider is about to trust with their
+                    // sleep, and the last chance to catch a wrong pick.
+                    Text(
+                      "We'll wake you up before $destinationName.",
+                      style: TextStyle(
+                        fontSize: TypeScale.label,
+                        height: 1.28,
+                        fontWeight: FontWeight.w600,
+                        color: context.palette.textSoft,
+                      ),
+                    ),
+                    const SizedBox(height: 40),
+                    _Headline(headline),
+                    const SizedBox(height: 16),
+                    body,
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
+            ...actions,
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+class _Headline extends StatelessWidget {
+  const _Headline(this.text, {super.key});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => BalancedText(
+    text,
+    style: TextStyle(
+      fontSize: TypeScale.display,
+      height: 1.12,
+      fontWeight: FontWeight.w600,
+      color: context.palette.text,
+    ),
+  );
+}
+
+class _Advice extends StatelessWidget {
+  const _Advice(this.text);
+
+  final TextSpan text;
+
+  @override
+  Widget build(BuildContext context) => Text.rich(
+    text,
+    style: TextStyle(
+      fontSize: 17.5,
+      height: 1.35,
+      fontWeight: FontWeight.w600,
+      color: context.palette.textSoft,
+    ),
+  );
+}
+
+/// "Thane → Kalyan", or "To Kalyan" while there is no origin to name.
+class _RouteTitle extends StatelessWidget {
+  const _RouteTitle({required this.originName, required this.destinationName});
+
   final String? originName;
   final String destinationName;
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text.rich(
-          TextSpan(
-            children: [
-              // Before the fix lands there is no origin to name, so the promise
-              // states the half we DO know rather than inventing the other.
-              if (originName == null)
-                const TextSpan(text: 'To ')
-              else ...[
-                TextSpan(text: originName),
-                // Arrow, never a dash, per the project copy rule.
-                TextSpan(
-                  text: '  →  ',
-                  style: TextStyle(color: Palette.textDim(0.45)),
-                ),
-              ],
-              TextSpan(text: destinationName),
-            ],
-          ),
-          style: const TextStyle(
-            fontSize: TypeScale.title,
-            fontWeight: FontWeight.w700,
-            color: Palette.text,
-          ),
-        ),
-        const SizedBox(height: 6),
-        Text(
-          "We'll wake you up before $destinationName.",
-          style: TextStyle(
-            fontSize: TypeScale.label,
-            color: Palette.textDim(0.62),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-/// Determinate, and animated between real values rather than spun.
-class _ProgressRing extends StatelessWidget {
-  const _ProgressRing({required this.value});
-
-  final double value;
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox(
-      width: 110,
-      height: 110,
-      child: TweenAnimationBuilder<double>(
-        tween: Tween(begin: 0, end: value),
-        duration: const Duration(milliseconds: 300),
-        curve: Curves.easeOutCubic,
-        builder: (context, animated, _) => CircularProgressIndicator(
-          value: animated,
-          strokeWidth: 7,
-          strokeCap: StrokeCap.round,
-          backgroundColor: Palette.textDim(0.09),
-          valueColor: const AlwaysStoppedAnimation(Palette.dotGreen),
-        ),
-      ),
-    );
-  }
-}
-
-class _StepCard extends StatelessWidget {
-  const _StepCard({required this.steps, this.boldLabels = false});
-
-  final List<PrepStep> steps;
-
-  /// State D bolds its rows: each one is a thing to act on, not a status to
-  /// watch. State A's are progress and stay quiet.
-  final bool boldLabels;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      decoration: Palette.glassCard(radius: 18),
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+    final palette = context.palette;
+    return Text.rich(
+      TextSpan(
         children: [
-          for (var i = 0; i < steps.length; i++) ...[
-            if (i > 0) const SizedBox(height: 12),
-            _StepRow(step: steps[i], bold: boldLabels),
+          if (originName == null)
+            const TextSpan(text: 'To ')
+          else ...[
+            TextSpan(text: originName),
+            // Arrow, never a dash, per the project copy rule.
+            TextSpan(
+              text: ' → ',
+              style: TextStyle(color: palette.textFaint),
+            ),
           ],
+          TextSpan(text: destinationName),
         ],
       ),
+      style: TextStyle(
+        fontSize: TypeScale.title,
+        height: 1.25,
+        fontWeight: FontWeight.w600,
+        color: palette.text,
+      ),
     );
   }
 }
 
+/// One warning, or the stop being watched, on a line down the page.
 class _StepRow extends StatelessWidget {
-  const _StepRow({required this.step, this.bold = false});
+  const _StepRow({
+    required this.step,
+    required this.color,
+    required this.above,
+    required this.below,
+  });
 
   final PrepStep step;
-  final bool bold;
+  final Color color;
+  final bool above;
+  final bool below;
 
   @override
   Widget build(BuildContext context) {
-    final (dotColor, labelOpacity) = switch (step.status) {
-      PrepStatus.done => (Palette.dotGreen, 0.92),
-      PrepStatus.active => (Palette.dotAmber, 0.92),
-      PrepStatus.pending => (Palette.textDim(0.22), 0.45),
-    };
-
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Padding(
-          padding: const EdgeInsets.only(top: 6),
-          child: Container(
-            width: 8,
-            height: 8,
-            decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle),
-          ),
-        ),
-        const SizedBox(width: 11),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
+    final palette = context.palette;
+    final scale = MediaQuery.textScalerOf(context).scale(1);
+    return CustomPaint(
+      painter: MarkPainter(
+        step.status == PrepStatus.done ? StepMark.done : StepMark.look,
+        color: color,
+        palette: palette,
+        centre: Offset(13, 11 * scale + 1),
+        above: above,
+        below: below,
+      ),
+      child: Padding(
+        padding: EdgeInsets.only(left: 44, bottom: below ? 24 : 0),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              step.label,
+              style: TextStyle(
+                fontSize: TypeScale.stop,
+                height: 1.25,
+                fontWeight: FontWeight.w600,
+                color: palette.text,
+              ),
+            ),
+            if (step.detail case final detail?)
               Text(
-                step.label,
+                detail,
                 style: TextStyle(
-                  fontSize: TypeScale.label,
-                  fontWeight: bold ? FontWeight.w600 : FontWeight.w400,
-                  color: Palette.textDim(labelOpacity),
+                  fontSize: TypeScale.small,
+                  height: 1.3,
+                  fontWeight: FontWeight.w600,
+                  color: palette.textSoft,
                 ),
               ),
-              if (step.detail != null) ...[
-                const SizedBox(height: 2),
-                Text(
-                  step.detail!,
-                  style: TextStyle(
-                    fontSize: TypeScale.caption,
-                    color: Palette.textDim(0.45),
-                  ),
-                ),
-              ],
-            ],
-          ),
+          ],
         ),
-      ],
+      ),
     );
   }
 }

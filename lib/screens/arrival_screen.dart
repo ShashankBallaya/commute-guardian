@@ -1,12 +1,18 @@
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
 import '../theme/palette.dart';
 import '../theme/type_scale.dart';
+import '../widgets/app_buttons.dart';
+import '../widgets/app_icon.dart';
+import '../widgets/balanced_text.dart';
+import '../widgets/clear_of_clock.dart';
 import '../widgets/fill_or_scroll.dart';
-import '../widgets/pressable.dart';
+import '../widgets/rail_row.dart';
+import '../widgets/station_name.dart';
+import '../widgets/swap.dart';
+import '../widgets/settle_size.dart';
 
 /// Screen 5, Arrival. The last thing a ride shows.
 ///
@@ -38,6 +44,7 @@ class ArrivalScreen extends StatefulWidget {
     required this.summaryLine,
     required this.onEndNow,
     this.autoEndAt,
+    this.lineId,
     this.window = const Duration(seconds: 60),
     this.onExtend,
     this.onSaveRoute,
@@ -57,6 +64,9 @@ class ArrivalScreen extends StatefulWidget {
   /// "Kalyan". The station the rider is standing at, which after an overshoot
   /// is NOT necessarily the destination they picked.
   final String destinationName;
+
+  /// The line the rider came in on, for its colour.
+  final String? lineId;
 
   /// "52 min • 18 stations • Dadar → Kalyan". Composed by the caller because
   /// the pieces come from the ride record, not from this screen.
@@ -151,415 +161,388 @@ class _ArrivalScreenState extends State<ArrivalScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
+    final color = palette.line(widget.lineId);
     final remaining = _remaining;
     final showSave = widget.onSaveRoute != null && !_saveDismissed;
     final savedAs = _savedAs;
+    final fit = StationFit.of(
+      context,
+      widget.destinationName,
+      width: MediaQuery.sizeOf(context).width - 44 - RailRow.textX,
+      largest: TypeScale.station,
+    );
+    final soft = TextStyle(
+      fontSize: TypeScale.label,
+      height: 1.45,
+      fontWeight: FontWeight.w600,
+      color: palette.textSoft,
+    );
 
     return Scaffold(
-      body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(22, 12, 22, 20),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              // The summary block scrolls; the save card and the buttons do
-              // not. Six stacked blocks (glyph, headline, ring, summary, save
-              // card, two buttons) is the fullest state this app has, and with
-              // a long station name it ran 160 px past the bottom of a 320 dp
-              // phone. End now is what must survive that, so it is pinned.
-              Expanded(
-                child: FillOrScroll(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      // flex 1, not 2. With the save card present the counting state
-                      // has six stacked blocks and the top spacer was eating room the
-                      // content needed, pushing the summary line into the card.
-                      const Spacer(),
-                      const _ArrivedGlyph(),
-                      const SizedBox(height: 18),
-                      Text(
-                        "You've arrived at ${widget.destinationName}",
-                        textAlign: TextAlign.center,
-                        style: const TextStyle(
-                          fontSize: TypeScale.display,
-                          letterSpacing: TypeScale.displayTracking,
-                          height: 1.25,
-                          fontWeight: FontWeight.w700,
-                          color: Palette.text,
-                        ),
-                      ),
-                      const SizedBox(height: 22),
-                      if (remaining != null)
-                        _CountdownRing(
-                          remaining: remaining,
-                          window: widget.window,
-                        )
-                      else
-                        // No ring, because there is no time to show. The line states
-                        // the contract instead, which is the same move the wake alert
-                        // makes when it refuses to invent a rung total.
-                        Text(
-                          'Travel Mode stays on until you leave the station.',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            fontSize: TypeScale.body,
-                            height: 1.35,
-                            color: Palette.textDim(0.6),
+      body: ClearOfClock(
+        child: SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(22, 0, 22, 20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // The words scroll; everything below them is pinned. End now is
+                // what must survive a small phone at a large text size.
+                Expanded(
+                  child: FillOrScroll(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        SizedBox(
+                          height: MediaQuery.paddingOf(context).top + 24,
+                          child: RailRow(
+                            below: color,
+                            child: const SizedBox.expand(),
                           ),
                         ),
-                      const SizedBox(height: 22),
-                      Text(
-                        widget.summaryLine,
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          fontSize: TypeScale.caption,
-                          color: Palette.textDim(0.5),
+                        Expanded(
+                          flex: 2,
+                          child: RailRow(
+                            below: color,
+                            child: const SizedBox.expand(),
+                          ),
                         ),
-                      ),
-                      // Minimum breathing room BEFORE the flexible gap, so the summary
-                      // never ends up touching the save card when the spacer collapses.
-                      const SizedBox(height: 24),
-                      const Spacer(flex: 2),
-                    ],
+                        RailRow(
+                          below: color,
+                          child: Padding(
+                            padding: const EdgeInsets.only(bottom: 2),
+                            child: Text(
+                              "You've arrived at",
+                              style: TextStyle(
+                                fontSize: TypeScale.title,
+                                height: 1.2,
+                                fontWeight: FontWeight.w600,
+                                color: palette.text,
+                              ),
+                            ),
+                          ),
+                        ),
+                        Stack(
+                          children: [
+                            RailRow(
+                              above: color,
+                              centreY: fit.lineHeight / 2,
+                              child: Text(
+                                widget.destinationName,
+                                style: fit.style.copyWith(color: color),
+                              ),
+                            ),
+                            Positioned(
+                              left: RailRow.lineX - 13,
+                              top: fit.lineHeight / 2 - 13,
+                              child: _Tick(size: 26, color: color),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        Padding(
+                          padding: const EdgeInsets.only(left: RailRow.textX),
+                          child: Text(_summary, style: soft),
+                        ),
+                        const SizedBox(height: 24),
+                        const Spacer(flex: 3),
+                      ],
+                    ),
                   ),
                 ),
-              ),
-              if (savedAs != null) ...[
-                _SavedConfirmation(label: savedAs),
-                const SizedBox(height: 16),
-              ] else if (showSave) ...[
-                _SaveRouteCard(
-                  onSave: (label) {
-                    setState(() => _savedAs = label);
-                    widget.onSaveRoute!(label);
-                  },
-                  onDismiss: () {
-                    setState(() => _saveDismissed = true);
-                    widget.onDismissSave?.call();
-                  },
+                // One place, three states: asking, confirmed, gone. The height
+                // closes up with the words, so the screen settles rather than
+                // jumps.
+                SettleSize(
+                  alignment: Alignment.bottomCenter,
+                  child: Swap(
+                    alignment: Alignment.bottomCenter,
+                    child: savedAs != null
+                        ? _SavedConfirmation(
+                            key: const ValueKey('saved'),
+                            label: savedAs,
+                            color: color,
+                          )
+                        : showSave
+                        ? _SaveRoute(
+                            key: const ValueKey('ask'),
+                            color: color,
+                            onSave: (label) {
+                              setState(() => _savedAs = label);
+                              widget.onSaveRoute!(label);
+                            },
+                            onDismiss: () {
+                              setState(() => _saveDismissed = true);
+                              widget.onDismissSave?.call();
+                            },
+                          )
+                        : const SizedBox(
+                            key: ValueKey('gone'),
+                            width: double.infinity,
+                          ),
+                  ),
                 ),
-                const SizedBox(height: 16),
+                if (remaining != null)
+                  _AutoEnd(
+                    remaining: remaining,
+                    window: widget.window,
+                    color: color,
+                  )
+                else
+                  // No clock, because there is no time to show. The line states
+                  // the contract instead.
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    child: Text(
+                      'Travel Mode stays on until you leave the station.',
+                      textAlign: TextAlign.center,
+                      style: soft.copyWith(height: 1.3),
+                    ),
+                  ),
+                _Actions(onEndNow: widget.onEndNow, onExtend: widget.onExtend),
               ],
-              _Actions(onEndNow: widget.onEndNow, onExtend: widget.onExtend),
-            ],
+            ),
           ),
         ),
       ),
     );
   }
-}
 
-/// The arrival marker: green circle checkmark in the same glow the live
-/// position dot carries. Checkmark means COMPLETED and the plain dot means
-/// live; the two meanings are kept apart deliberately.
-///
-/// STATIC. The rider sees this once per ride, which is rare enough to earn an
-/// entrance, but the screen it opens is one they must read and act on, and a
-/// moving glyph would pull against the button that is the point of the screen.
-class _ArrivedGlyph extends StatelessWidget {
-  const _ArrivedGlyph();
-
-  @override
-  Widget build(BuildContext context) {
-    return Center(
-      child: Container(
-        width: 74,
-        height: 74,
-        decoration: BoxDecoration(
-          color: Palette.dotGreen,
-          shape: BoxShape.circle,
-          boxShadow: [
-            BoxShadow(
-              // The locked live-dot glow value. Same light, different meaning,
-              // and that consistency is what makes the meaning readable.
-              color: Palette.dotGreen.withValues(alpha: 0.4),
-              blurRadius: 26,
-              spreadRadius: 6,
-            ),
-          ],
-        ),
-        child: const Icon(Icons.check, size: 40, color: Palette.text),
-      ),
-    );
+  /// How long and how many on one line, from where to where on the next.
+  String get _summary {
+    final at = widget.summaryLine.lastIndexOf(' • ');
+    return at < 0
+        ? widget.summaryLine
+        : widget.summaryLine.replaceRange(at, at + 3, '\n');
   }
 }
 
-/// The auto-off countdown: dim track, bright arc on top, clockwise from twelve.
-class _CountdownRing extends StatelessWidget {
-  const _CountdownRing({required this.remaining, required this.window});
+/// A tick on a disc: you are there, or it is saved.
+class _Tick extends StatelessWidget {
+  const _Tick({required this.size, required this.color});
+
+  final double size;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: size,
+    height: size,
+    alignment: Alignment.center,
+    decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+    child: AppIcon(
+      AppGlyph.check,
+      size: size * 0.66,
+      weight: 3,
+      color: context.palette.onFill,
+    ),
+  );
+}
+
+/// The time left before Travel Mode ends by itself.
+class _AutoEnd extends StatelessWidget {
+  const _AutoEnd({
+    required this.remaining,
+    required this.window,
+    required this.color,
+  });
 
   final Duration remaining;
   final Duration window;
+  final Color color;
 
-  /// The countdown is big, but deliberately NOT [TypeScale.hero]. Hero belongs
-  /// to Screen 4's remaining-station count and nothing else, and the loudest
-  /// thing on THIS screen has to be the button, not the clock.
-  static const _digits = 30.0;
-
-  /// 116, down from the frame's 148, and the stroke down from 6 to 5.
-  ///
-  /// TWO REASONS, both found on the 3T and neither visible in a 390pt frame.
-  /// The frame draws the ring at 39 of 60 seconds, so a third of it is dim; on
-  /// arrival it is at 60 of 60 and the whole circle is a bright white band,
-  /// which at the frame's weight became the loudest thing on the screen and
-  /// beat the End now button. The locked rule is that the loudest element is
-  /// the primary action. And the full state (glyph, headline, ring, summary,
-  /// save card, two buttons) simply did not have the room on a 1080x1920
-  /// phone: everything was touching.
-  static const _size = 116.0;
-  static const _stroke = 5.0;
-
-  /// CEILING, not truncation, and this is the difference between a clock and a
-  /// clock that is wrong. A 60 second window read with `inSeconds` opens at
-  /// 0:59, because a few milliseconds have already gone by the time the first
-  /// frame paints, and the rider never sees the full minute they were promised.
-  /// Rounding up shows 1:00 for the whole first second and reaches 0:00 exactly
-  /// when the time is actually up, which is how every countdown a rider has
-  /// ever seen behaves.
   String get _label {
+    // Rounded UP: "0:00" while the ride is still running would be wrong.
     final total = (remaining.inMilliseconds / 1000).ceil();
-    final minutes = total ~/ 60;
     final seconds = (total % 60).toString().padLeft(2, '0');
-    return '$minutes:$seconds';
+    return '${total ~/ 60}:$seconds';
   }
 
   @override
   Widget build(BuildContext context) {
-    // The ARC uses raw milliseconds, not the rounded-up label, so it sweeps
-    // smoothly rather than in the same steps the digits take.
+    final palette = context.palette;
     final windowMs = window.inMilliseconds;
-    final fraction = windowMs <= 0
+    final share = windowMs <= 0
         ? 0.0
         : (remaining.inMilliseconds / windowMs).clamp(0.0, 1.0);
-    final reduced = MediaQuery.disableAnimationsOf(context);
-
-    return Center(
-      child: SizedBox(
-        width: _size,
-        height: _size,
-        child: Stack(
-          alignment: Alignment.center,
-          children: [
-            // Linear, and exactly one second long, so the arc glides between
-            // ticks instead of stepping 6 degrees at a time. Constant motion is
-            // the one case where linear is right; any easing here would make a
-            // clock look like it was speeding up and slowing down.
-            TweenAnimationBuilder<double>(
-              tween: Tween(begin: fraction, end: fraction),
-              duration: reduced ? Duration.zero : const Duration(seconds: 1),
-              curve: Curves.linear,
-              builder: (context, value, _) => CustomPaint(
-                size: const Size.square(_size),
-                painter: _RingPainter(fraction: value, stroke: _stroke),
-              ),
-            ),
-            // The RING is a fixed 116 dp and stays that way: its diameter was
-            // chosen against the End now button on the 3T, and a circle that
-            // grew with the font size would take that decision back. So the
-            // digits inside adapt instead. At a raised font size they ran
-            // 10 px past the circle (measured 5 Aug 2026), which clipped the
-            // "auto end" line under them.
-            Padding(
-              padding: const EdgeInsets.all(_stroke * 2),
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      _label,
-                      style: const TextStyle(
-                        fontSize: _digits,
-                        height: 1,
-                        fontWeight: FontWeight.w700,
-                        color: Palette.text,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      'auto end',
-                      style: TextStyle(
-                        fontSize: TypeScale.caption,
-                        color: Palette.textDim(0.55),
-                      ),
-                    ),
-                  ],
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(0, 14, 0, 16),
+      child: Column(
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.baseline,
+            textBaseline: TextBaseline.alphabetic,
+            children: [
+              Expanded(
+                child: Text(
+                  'auto end',
+                  style: TextStyle(
+                    fontSize: TypeScale.label,
+                    fontWeight: FontWeight.w600,
+                    color: palette.textSoft,
+                  ),
                 ),
               ),
+              Text(
+                _label,
+                style: TextStyle(
+                  fontSize: TypeScale.title,
+                  height: 1.2,
+                  fontWeight: FontWeight.w600,
+                  color: palette.text,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          // Linear, and exactly one second long, so the bar glides between
+          // ticks. Constant motion is the one case where linear is right. Its
+          // own layer, because it never stops while the clock runs.
+          RepaintBoundary(
+            child: TweenAnimationBuilder<double>(
+              tween: Tween(begin: share, end: share),
+              duration: MediaQuery.disableAnimationsOf(context)
+                  ? Duration.zero
+                  : const Duration(seconds: 1),
+              builder: (context, share, _) => CustomPaint(
+                size: const Size(double.infinity, 4),
+                painter: _BarPainter(share, color, palette.quietFill),
+              ),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
 }
 
-class _RingPainter extends CustomPainter {
-  const _RingPainter({required this.fraction, required this.stroke});
+class _BarPainter extends CustomPainter {
+  const _BarPainter(this.share, this.color, this.track);
 
-  /// Time remaining, 1 to 0.
-  final double fraction;
-  final double stroke;
+  final double share;
+  final Color color;
+  final Color track;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final rect = Offset.zero & size;
-    final inset = rect.deflate(stroke / 2);
-
-    final track = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = stroke
-      ..color = Palette.textDim(0.15);
-    canvas.drawArc(inset, 0, math.pi * 2, false, track);
-
-    if (fraction <= 0) return;
-    final arc = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = stroke
-      ..strokeCap = StrokeCap.round
-      // Not pure white. At the start of a ride the arc is a nearly complete
-      // circle, and at full brightness that band out-shouted the End now
-      // button on the 3T.
-      ..color = Palette.textDim(0.82);
-    // From twelve o'clock, clockwise. Never crimson: crimson starts or ends a
-    // journey, and a clock does neither, however time-critical it looks.
-    canvas.drawArc(inset, -math.pi / 2, math.pi * 2 * fraction, false, arc);
+    void bar(double width, Color color) => canvas.drawRRect(
+      RRect.fromLTRBR(0, 0, width, size.height, const Radius.circular(2)),
+      Paint()..color = color,
+    );
+    bar(size.width, track);
+    if (share > 0) bar(size.width * share, color);
   }
 
   @override
-  bool shouldRepaint(_RingPainter old) =>
-      old.fraction != fraction || old.stroke != stroke;
+  bool shouldRepaint(_BarPainter old) =>
+      old.share != share || old.color != color || old.track != track;
 }
 
-/// The moment "save this route" finally has a home.
-///
-/// It was homeless from 16 Jul, when the save star came off the Screen 2 rows
-/// (a mis-tap hazard beside a live trigger), until this frame. Journey end is
-/// the right place for a reason: the route has proven real, and SavedRoute
-/// needs a LABEL, which is a thing you can only sensibly ask for once the rider
-/// knows what they just did.
-class _SaveRouteCard extends StatelessWidget {
-  const _SaveRouteCard({required this.onSave, required this.onDismiss});
+class _SaveRoute extends StatelessWidget {
+  const _SaveRoute({
+    super.key,
+    required this.color,
+    required this.onSave,
+    required this.onDismiss,
+  });
 
+  final Color color;
   final ValueChanged<String> onSave;
   final VoidCallback onDismiss;
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
+    Widget choice(String name) => Expanded(
+      child: AppButton(
+        key: Key('save_route_${name.toLowerCase()}'),
+        label: name,
+        tone: ButtonTone.tint,
+        line: color,
+        height: 50,
+        onTap: () => onSave(name),
+      ),
+    );
     return Container(
-      decoration: Palette.glassCard(radius: 20),
-      padding: const EdgeInsets.fromLTRB(18, 16, 18, 18),
+      decoration: BoxDecoration(
+        border: Border(top: BorderSide(color: palette.hairline)),
+      ),
+      padding: const EdgeInsets.only(top: 14),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Text(
+          Text(
             'Save this route?',
             style: TextStyle(
-              fontSize: TypeScale.bodyLarge,
-              fontWeight: FontWeight.w700,
-              color: Palette.text,
+              fontSize: TypeScale.stop,
+              fontWeight: FontWeight.w600,
+              color: palette.text,
             ),
           ),
-          const SizedBox(height: 3),
+          const SizedBox(height: 2),
           Text(
             'One tap next time.',
             style: TextStyle(
-              fontSize: TypeScale.caption,
-              color: Palette.textDim(0.6),
+              fontSize: TypeScale.small,
+              fontWeight: FontWeight.w600,
+              color: palette.textSoft,
             ),
           ),
-          const SizedBox(height: 14),
-          // TWO ROWS, NOT THREE CONTROLS ON ONE. Home, Work and Not now side
-          // by side measured about 40 dp tall against the locked 48 dp floor
-          // (11 dp of padding around a 15 px line cannot reach it), and on a
-          // 320 dp phone the three of them ran 107 px past the card. Splitting
-          // them buys the height back: the two labels share the width, and Not
-          // now gets its own full-width row, which also puts the destructive
-          // choice where a thumb will not find it by accident.
+          const SizedBox(height: 12),
           Row(
             children: [
-              Expanded(child: _label('Home')),
-              const SizedBox(width: 10),
-              Expanded(child: _label('Work')),
+              choice('Home'),
+              const SizedBox(width: 12),
+              choice('Work'),
             ],
           ),
-          const SizedBox(height: 8),
-          Pressable(
+          QuietAction(
             key: const Key('save_route_not_now'),
+            label: 'Not now',
             onTap: onDismiss,
-            child: Padding(
-              // 15, not 11: 15 + 15 around a 15 px line is 48 dp exactly.
-              padding: const EdgeInsets.symmetric(vertical: 15),
-              child: Center(
-                child: Text(
-                  'Not now',
-                  style: TextStyle(
-                    fontSize: TypeScale.body,
-                    color: Palette.textDim(0.55),
-                  ),
-                ),
-              ),
-            ),
           ),
         ],
       ),
     );
   }
-
-  Widget _label(String name) => Pressable(
-    key: Key('save_route_${name.toLowerCase()}'),
-    onTap: () => onSave(name),
-    child: Container(
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Palette.textDim(0.22)),
-      ),
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 15),
-      child: Center(
-        child: Text(
-          name,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: const TextStyle(
-            fontSize: TypeScale.body,
-            fontWeight: FontWeight.w600,
-            color: Palette.text,
-          ),
-        ),
-      ),
-    ),
-  );
 }
 
-/// What a tap on Home or Work leaves behind.
-///
-/// It says where the route went, because "Saved" on its own tells a rider
-/// nothing they can act on later. Not a toast: a toast on this screen would be
-/// gone before a rider walking down a platform looked back at their phone, and
-/// it would slide over the End now button on its way out.
 class _SavedConfirmation extends StatelessWidget {
-  const _SavedConfirmation({required this.label});
+  const _SavedConfirmation({
+    super.key,
+    required this.label,
+    required this.color,
+  });
 
   final String label;
+  final Color color;
 
   @override
   Widget build(BuildContext context) {
+    final palette = context.palette;
+    final edge = BorderSide(color: palette.hairline);
     return Container(
       key: const Key('save_route_confirmation'),
-      decoration: Palette.glassCard(radius: 20),
-      padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
+      decoration: BoxDecoration(
+        border: Border(top: edge, bottom: edge),
+      ),
+      padding: const EdgeInsets.symmetric(vertical: 14),
       child: Row(
         children: [
-          const Icon(Icons.check_circle, color: Palette.dotGreen, size: 22),
+          _Tick(size: 24, color: color),
           const SizedBox(width: 12),
           Expanded(
-            child: Text(
+            child: BalancedText(
               'Saved as $label. One tap from home next time.',
+              margins: 80,
               style: TextStyle(
                 fontSize: TypeScale.body,
-                height: 1.3,
-                color: Palette.textDim(0.8),
+                height: 1.25,
+                fontWeight: FontWeight.w600,
+                color: palette.text,
               ),
             ),
           ),
@@ -569,11 +552,6 @@ class _SavedConfirmation extends StatelessWidget {
   }
 }
 
-/// End now, and Extend when there is something to extend.
-///
-/// CRIMSON ON END NOW ONLY. Ending the ride is exactly what the palette
-/// reserves crimson for. Extend is the opposite of ending, so it stays glass,
-/// and the pair reads faster when only one of them is loud.
 class _Actions extends StatelessWidget {
   const _Actions({required this.onEndNow, required this.onExtend});
 
@@ -582,64 +560,32 @@ class _Actions extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final extend = onExtend;
-
-    final endNow = Pressable(
+    // NO HOLD TO CONFIRM, unlike Travel Mode's End journey. The rider has
+    // arrived and is holding the phone, so a hold would guard nothing.
+    final endNow = AppButton(
       key: const Key('arrival_end_now'),
+      label: 'End now',
+      tone: ButtonTone.end,
       onTap: onEndNow,
-      child: Container(
-        decoration: BoxDecoration(
-          color: Palette.crimson,
-          borderRadius: BorderRadius.circular(18),
-        ),
-        padding: const EdgeInsets.symmetric(vertical: 20),
-        child: const Center(
-          child: Text(
-            'End now',
-            style: TextStyle(
-              fontSize: TypeScale.heading,
-              fontWeight: FontWeight.w700,
-              color: Palette.text,
-            ),
-          ),
-        ),
-      ),
     );
-
-    // NO HOLD TO CONFIRM, unlike Screen 4's End journey. That gesture exists
-    // because a pocket-tap must not end a ride the rider is asleep on. Here the
-    // rider has arrived, is holding the phone, and the ride is ending in under
-    // a minute anyway, so a hold would be ceremony guarding nothing.
+    final extend = onExtend;
     if (extend == null) return endNow;
-
-    return Row(
-      children: [
-        Expanded(child: endNow),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Pressable(
-            key: const Key('arrival_extend'),
-            onTap: extend,
-            child: Container(
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(18),
-                border: Border.all(color: Palette.textDim(0.25)),
-              ),
-              padding: const EdgeInsets.symmetric(vertical: 20),
-              child: const Center(
-                child: Text(
-                  'Extend 10 min',
-                  style: TextStyle(
-                    fontSize: TypeScale.heading,
-                    fontWeight: FontWeight.w600,
-                    color: Palette.text,
-                  ),
-                ),
-              ),
+    return IntrinsicHeight(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(child: endNow),
+          const SizedBox(width: 12),
+          Expanded(
+            child: AppButton(
+              key: const Key('arrival_extend'),
+              label: 'Extend 10 min',
+              tone: ButtonTone.quiet,
+              onTap: extend,
             ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }

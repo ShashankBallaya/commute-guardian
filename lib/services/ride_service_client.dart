@@ -7,6 +7,7 @@ import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import '../foreground/geofence_task_handler.dart';
 import '../models/app_settings.dart';
 import 'alarm_volume_answer.dart';
+import 'arrival_estimate.dart';
 import 'audio_output_gateway.dart';
 import 'wind_down.dart';
 
@@ -29,7 +30,12 @@ class ServiceLogged extends ServiceEvent {
 
 /// The wake ladder started or finished asking to be acknowledged.
 class WakeLadderChanged extends ServiceEvent {
-  const WakeLadderChanged(this.live, {this.rung = 0, this.climbing = true});
+  const WakeLadderChanged(
+    this.live, {
+    this.rung = 0,
+    this.climbing = true,
+    this.stationId,
+  });
   final bool live;
 
   /// Which rung the ladder is on, 1-based, 0 when nothing is live. Drives the
@@ -38,6 +44,9 @@ class WakeLadderChanged extends ServiceEvent {
 
   /// False once the ladder is at full volume and holding.
   final bool climbing;
+
+  /// The station it is ringing for, which is not always the destination.
+  final String? stationId;
 }
 
 /// The post-arrival auto-off countdown started or stopped.
@@ -114,6 +123,13 @@ class RideEndedByService extends ServiceEvent {
   const RideEndedByService();
 }
 
+/// The minutes left to the rider's stop changed. Null when there is nothing
+/// honest to say. See `arrival_estimate.dart`.
+class ArrivalEstimated extends ServiceEvent {
+  const ArrivalEstimated(this.range);
+  final ArrivalRange? range;
+}
+
 /// A GPS fix the service saw. Keeps the "You're near" chip live mid-ride.
 class ServiceFix extends ServiceEvent {
   const ServiceFix({
@@ -163,6 +179,7 @@ class PersistedRide {
     this.wakeLadderLive = false,
     this.wakeRung = 0,
     this.wakeClimbing = true,
+    this.wakeStationId,
     this.windDownLive = false,
     this.windDownEndsAt,
     this.windDownWindow = WindDown.countdown,
@@ -214,6 +231,7 @@ class PersistedRide {
   /// born mid-alarm shows the glow the sound has already reached.
   final int wakeRung;
   final bool wakeClimbing;
+  final String? wakeStationId;
 
   final bool windDownLive;
 
@@ -249,6 +267,7 @@ List<ServiceEvent> parseServiceData(Object data) {
         ladderLive,
         rung: (data['wakeRung'] as num?)?.toInt() ?? 0,
         climbing: data['wakeClimbing'] as bool? ?? true,
+        stationId: data['wakeStationId'] as String?,
       ),
     );
   }
@@ -279,6 +298,15 @@ List<ServiceEvent> parseServiceData(Object data) {
         reachedIndex,
         atStation: data['atStation'] as bool? ?? false,
       ),
+    );
+  }
+
+  if (data['arrival'] case final List<Object?> range) {
+    events.add(
+      ArrivalEstimated(switch (range) {
+        [final num from, final num to] => (from: from.toInt(), to: to.toInt()),
+        _ => null,
+      }),
     );
   }
 
@@ -754,6 +782,9 @@ class RideServiceClient {
     wakeRung: await FlutterForegroundTask.getData<int>(key: wakeRungKey) ?? 0,
     wakeClimbing:
         await FlutterForegroundTask.getData<bool>(key: wakeClimbingKey) ?? true,
+    wakeStationId: await FlutterForegroundTask.getData<String>(
+      key: wakeStationKey,
+    ),
     windDownLive:
         await FlutterForegroundTask.getData<bool>(key: windDownLiveKey) ??
         false,

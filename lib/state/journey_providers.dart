@@ -6,6 +6,7 @@ import '../data/station_repository.dart';
 import '../models/journey.dart';
 import '../models/route_option.dart';
 import '../models/station.dart';
+import '../services/route_legs.dart';
 import '../services/journey_suggestion.dart';
 import 'ride_providers.dart';
 
@@ -324,7 +325,15 @@ final routeOptionsProvider = Provider<List<RouteOption>>((ref) {
 enum GpsState { locating, located, unavailable }
 
 class NearestStation {
-  const NearestStation(this.state, {this.stationName, this.stationId});
+  const NearestStation(
+    this.state, {
+    this.stationName,
+    this.stationId,
+    this.accuracyM,
+  });
+
+  /// How sure the phone was of the fix that named the station, in metres.
+  final double? accuracyM;
 
   final GpsState state;
   final String? stationName;
@@ -416,6 +425,7 @@ class NearestStationNotifier extends Notifier<NearestStation> {
       GpsState.located,
       stationName: nearest.name,
       stationId: nearest.id,
+      accuracyM: accuracyM,
     );
     ref.read(journeyDraftProvider.notifier).defaultOriginTo(nearest.id);
     return true;
@@ -469,3 +479,57 @@ final journeySuggestionProvider = FutureProvider.autoDispose<JourneySuggestion?>
     );
   },
 );
+
+/// The lines a ride between two stations runs on, in travel order, for the
+/// small route picture beside a destination.
+///
+/// EMPTY WHENEVER THERE IS NOTHING TRUE TO DRAW: no fix yet, already there, or
+/// no route at all. A picture is an extra, so nothing here may throw at a row a
+/// rider is about to press.
+final rideLinesProvider =
+    Provider.family<List<String>, ({String? from, String to, String? via})>((
+      ref,
+      ride,
+    ) {
+      final repo = ref.watch(stationRepositoryProvider).valueOrNull;
+      final from = ride.from;
+      if (repo == null || from == null || from == ride.to) return const [];
+      try {
+        // A ride that went another way is drawn the way it went, or not at all.
+        final via = ride.via;
+        final journey = via == null
+            ? repo.planner.plan(originId: from, destinationId: ride.to)
+            : repo.planner
+                  .planAlternatives(originId: from, destinationId: ride.to)
+                  .firstWhere((option) => option.viaLabel == via)
+                  .journey;
+        return [
+          for (final leg in journeyLegs(journey, repo.linesById)) leg.lineId,
+        ];
+      } catch (_) {
+        return const [];
+      }
+    });
+
+/// The line this rider rides most, for the colour of the screens that belong to
+/// no ride (Settings). Null before a first ride.
+///
+/// `autoDispose`, so it is read again each time such a screen opens.
+final mostRiddenLineProvider = FutureProvider.autoDispose<String?>((ref) async {
+  final rides = await ref.watch(appDatabaseProvider).recent(limit: 60);
+  final count = <String, int>{};
+  for (final ride in rides) {
+    final lines = ref.read(
+      rideLinesProvider((
+        from: ride.originId,
+        to: ride.destinationId,
+        via: ride.viaLabel,
+      )),
+    );
+    for (final line in lines) {
+      count[line] = (count[line] ?? 0) + 1;
+    }
+  }
+  if (count.isEmpty) return null;
+  return count.entries.reduce((a, b) => b.value > a.value ? b : a).key;
+});

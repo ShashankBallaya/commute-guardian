@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:commute_guardian/data/station_repository.dart';
+import 'package:commute_guardian/state/journey_providers.dart';
 import 'package:commute_guardian/widgets/line_strip.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -133,24 +134,27 @@ void main() {
     );
   });
 
-  test('THE RIDER IS ALWAYS BELOW THE RAIL, whatever the window does', () {
-    // Labels alternate for spacing, and the rule is by INDEX so a name never
-    // changes sides as the rider travels. The window puts them at index 2 and
-    // slides them to 0 or 4 at a terminus, so every position they can occupy
-    // is even.
-    for (final index in [0, 2, LineWindow.size - 1]) {
-      expect(LineStrip.isBelow(index), isTrue, reason: 'index \$index');
-    }
-    expect(LineStrip.isBelow(1), isFalse);
-    expect(LineStrip.isBelow(3), isFalse);
+  test('A STATION WITH A HARBOUR SERVICE IS STILL A WESTERN STATION', () {
+    final window = LineWindow.around(_repo(), 'andheri')!;
+    expect(window.lineId, startsWith('western'));
+    expect(LineWindow.around(_repo(), 'kurla')!.lineId, startsWith('central'));
   });
+
+  test(
+    'a small phone gets fewer stations and still knows the line goes on',
+    () {
+      final near = LineWindow.around(_repo(), 'thane')!.near(1);
+      expect(near.stationNames, hasLength(3));
+      expect(near.stationNames[near.currentIndex], 'Thane');
+      expect(near.continuesBefore, isTrue);
+      expect(near.continuesAfter, isTrue);
+    },
+  );
 
   group('THE WINDOW CROSSFADES WHEN THE RIDER MOVES, 27 Aug 2026', () {
     Widget strip(LineWindow window, {bool reduceMotion = false}) => MediaQuery(
       data: MediaQueryData(disableAnimations: reduceMotion),
-      child: MaterialApp(
-        home: Scaffold(body: LineStrip(window: window)),
-      ),
+      child: MaterialApp(home: Scaffold(body: _line(window))),
     );
 
     const before = LineWindow(
@@ -229,137 +233,78 @@ void main() {
     });
   });
 
-  group('THE FADE IS PAINTED, not just decided, 1 Sep 2026', () {
-    // C10. The window rule above only proves a BOOLEAN. Whether the rail
-    // actually fades is a question about a CustomPainter, and no test here
-    // could see it: the 30 Aug store screenshot was measured by hand instead
-    // (rail contrast falls from 26 to 0 over the last 110 px). These two read
-    // the painted pixels, so a refactor that drops the gradient fails here
-    // rather than on a rider's phone at Kalyan.
-
-    const width = 400.0;
-    const height = 120.0;
-    // Five stops across 400 px: dots at 40, 120, 200, 280, 360.
-    const lastDotX = 360;
-
-    Future<List<double>> railRow(WidgetTester tester, LineWindow window) async {
+  group('WHERE THE LINE GOES IS PAINTED, not just decided', () {
+    // The window rule above only proves a boolean. Whether the line really runs
+    // off the edge is a question about a painter, so these read the pixels.
+    Future<bool> reachesTheEdge(WidgetTester tester, LineWindow window) async {
       final key = GlobalKey();
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
-            body: Center(
-              child: RepaintBoundary(
-                key: key,
-                child: ColoredBox(
-                  color: const Color(0xFF000000),
-                  child: SizedBox(
-                    width: width,
-                    height: height,
-                    child: LineStrip(window: window),
-                  ),
-                ),
-              ),
+            body: Align(
+              alignment: Alignment.topLeft,
+              child: RepaintBoundary(key: key, child: _line(window)),
             ),
           ),
         ),
       );
       await tester.pump();
-
       final boundary =
           key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
       // runAsync, because toImage waits on the real engine and a widget test's
-      // fake async never lets that future complete: without it the test hangs
-      // instead of failing, which cost ten minutes on 1 Sep.
-      var imageWidth = 0;
-      final data = (await tester.runAsync(() async {
+      // fake async never lets that future complete.
+      return (await tester.runAsync(() async {
         final image = await boundary.toImage();
-        imageWidth = image.width;
-        return image.toByteData();
+        final data = (await image.toByteData())!;
+        for (var y = 0; y < image.height; y++) {
+          final i = (y * image.width + image.width - 3) * 4;
+          if (data.getUint8(i + 3) > 200) return true;
+        }
+        return false;
       }))!;
-      final w = imageWidth;
-      final h = height.round();
-      double lum(int x, int y) {
-        final i = (y * w + x) * 4;
-        return 0.2126 * data.getUint8(i) +
-            0.7152 * data.getUint8(i + 1) +
-            0.0722 * data.getUint8(i + 2);
-      }
-
-      // THE RAIL IS THE ROW THAT IS LIT RIGHT ACROSS THE WIDGET. Picking the
-      // brightest row instead finds a label: text is far brighter than a
-      // hairline at 16 percent, and it cost two failing runs on 1 Sep.
-      var railY = 0;
-      var best = -1;
-      for (var y = 0; y < h; y++) {
-        var lit = 0;
-        for (var x = 0; x < w; x += 2) {
-          if (lum(x, y) > 1) lit++;
-        }
-        if (lit > best) {
-          best = lit;
-          railY = y;
-        }
-      }
-      return [for (var x = 0; x < w; x++) lum(x, railY)];
     }
 
-    testWidgets('the rail fades out past the last dot when the line goes on', (
+    testWidgets('it turns off the screen when the line goes on', (
       tester,
     ) async {
-      // Kalyan from the trunk: the strip stops there because Kasara and Karjat
-      // both leave it, but the line itself carries on.
-      final row = await railRow(
-        tester,
-        const LineWindow(
-          stationNames: ['Diva', 'Kopar', 'Dombivli', 'Thakurli', 'Kalyan'],
-          currentIndex: 4,
-          continuesBefore: true,
-          continuesAfter: true,
+      expect(
+        await reachesTheEdge(
+          tester,
+          const LineWindow(
+            stationNames: ['Diva', 'Kopar', 'Dombivli', 'Thakurli', 'Kalyan'],
+            currentIndex: 4,
+            continuesBefore: true,
+            continuesAfter: true,
+          ),
         ),
+        isTrue,
       );
-
-      final atDot = row[lastDotX - 8];
-      final justPast = row[lastDotX + 10];
-      final atEdge = row[row.length - 2];
-
-      expect(atDot, greaterThan(2), reason: 'rail is drawn at the last dot');
-      expect(
-        justPast,
-        greaterThan(0.5),
-        reason: 'the rail carries on past the last dot',
-      );
-      expect(
-        justPast,
-        lessThan(atDot),
-        reason: 'and it is already fading there',
-      );
-      // Not zero at the last pixel: the gradient's final stop is transparent
-      // AT the edge, so the pixel before it still carries a trace. What
-      // matters is that it is nearly gone and still falling.
-      expect(atEdge, lessThan(justPast), reason: 'still falling at the edge');
-      expect(atEdge, lessThan(2), reason: 'and all but spent');
     });
 
-    testWidgets('the rail stops dead at a real terminus', (tester) async {
-      // CSMT. A fade here would promise a stretch of Mumbai that does not
-      // exist.
-      final row = await railRow(
-        tester,
-        const LineWindow(
-          stationNames: ['Byculla', 'Sandhurst Road', 'Masjid', 'CSMT', 'Kurla'],
-          currentIndex: 3,
-          continuesBefore: true,
-          continuesAfter: false,
-        ),
-      );
-
-      expect(row[lastDotX - 8], greaterThan(2), reason: 'rail up to the dot');
+    testWidgets('it stops dead at a real terminus', (tester) async {
+      // Running on here would promise a stretch of Mumbai that does not exist.
       expect(
-        row[lastDotX + 10],
-        lessThan(0.5),
-        reason: 'NOTHING is drawn past a terminus',
+        await reachesTheEdge(
+          tester,
+          const LineWindow(
+            stationNames: ['Byculla', 'Sandhurst Road', 'Masjid', 'CSMT'],
+            currentIndex: 3,
+            continuesBefore: true,
+            continuesAfter: false,
+          ),
+        ),
+        isFalse,
       );
     });
   });
-
 }
+
+Widget _line(LineWindow window) => HomeLine(
+  window: window,
+  state: GpsState.located,
+  stationName: window.stationNames[window.currentIndex],
+  onRetry: () {},
+  width: 400,
+  topInset: 0,
+  room: 700,
+);

@@ -99,7 +99,8 @@ void main() {
       expect(
         body,
         contains('\nprivate func registerRelaunchChannel('),
-        reason: 'an indented declaration is a method, and a method cannot be '
+        reason:
+            'an indented declaration is a method, and a method cannot be '
             'called from a C function pointer closure',
       );
     });
@@ -108,18 +109,20 @@ void main() {
       expect(body, contains('\nprivate let relaunchLifeline = '));
     });
 
-    test('THE GUARD CAN STILL FAIL: an indented declaration is not file scope',
-        () {
-      const indented = '''
+    test(
+      'THE GUARD CAN STILL FAIL: an indented declaration is not file scope',
+      () {
+        const indented = '''
 class Thing {
   private func registerRelaunchChannel(with registry: FlutterPluginRegistry) {}
 }''';
-      expect(
-        indented,
-        isNot(contains('\nprivate func registerRelaunchChannel(')),
-        reason: 'a method must not satisfy the file-scope guard',
-      );
-    });
+        expect(
+          indented,
+          isNot(contains('\nprivate func registerRelaunchChannel(')),
+          reason: 'a method must not satisfy the file-scope guard',
+        );
+      },
+    );
   });
 
   group('THE FRAMEWORKS IT NEEDS ARE IMPORTED', () {

@@ -10,9 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 /// an autostart list looks exactly like a bug in the geofence chain.
 void main() {
   OemGuidance guidanceFor(String manufacturer, {String brand = ''}) =>
-      oemGuidanceFor(
-        OemDevice(manufacturer: manufacturer, brand: brand),
-      );
+      oemGuidanceFor(OemDevice(manufacturer: manufacturer, brand: brand));
 
   group('which skin keeps a list', () {
     test('the seven that do', () {
@@ -40,10 +38,7 @@ void main() {
     });
 
     test('an iQOO is a vivo', () {
-      expect(
-        oemFamilyFor(manufacturer: 'vivo', brand: 'iQOO'),
-        OemFamily.vivo,
-      );
+      expect(oemFamilyFor(manufacturer: 'vivo', brand: 'iQOO'), OemFamily.vivo);
     });
 
     test('HONOR IS SPLIT FROM HUAWEI AS A COMPANY, not as a skin', () {
@@ -160,8 +155,10 @@ void main() {
 
     test('no channel is the unknown phone, not a crash', () {
       expect(OemDevice.fromPlatform(null).manufacturer, isEmpty);
-      expect(oemGuidanceFor(OemDevice.fromPlatform(null)).needsAttention,
-          isFalse);
+      expect(
+        oemGuidanceFor(OemDevice.fromPlatform(null)).needsAttention,
+        isFalse,
+      );
     });
   });
 }

@@ -129,15 +129,11 @@ class SpokenCopy {
   /// rider who has just found the switch is looking at that row, so the spoken
   /// line only has to confirm the press landed.
   String wakeEnabledConfirmation({required bool enabled}) => switch (language) {
-    AppLanguage.english => enabled
-        ? 'Wake-up alarm on.'
-        : 'Wake-up alarm off.',
-    AppLanguage.hindi => enabled
-        ? 'वेक-अप अलार्म चालू है।'
-        : 'वेक-अप अलार्म बंद है।',
-    AppLanguage.marathi => enabled
-        ? 'वेक-अप अलार्म सुरू आहे.'
-        : 'वेक-अप अलार्म बंद आहे.',
+    AppLanguage.english => enabled ? 'Wake-up alarm on.' : 'Wake-up alarm off.',
+    AppLanguage.hindi =>
+      enabled ? 'वेक-अप अलार्म चालू है।' : 'वेक-अप अलार्म बंद है।',
+    AppLanguage.marathi =>
+      enabled ? 'वेक-अप अलार्म सुरू आहे.' : 'वेक-अप अलार्म बंद आहे.',
   };
 
   /// The debug screen's text-to-speech self test.

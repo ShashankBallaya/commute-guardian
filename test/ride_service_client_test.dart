@@ -20,6 +20,17 @@ void main() {
       );
     });
 
+    test('the wake ladder names the station it rings for', () {
+      // At a change of trains that is the interchange, not the final stop.
+      final event =
+          parseServiceData({
+                'wakeLadderLive': true,
+                'wakeStationId': 'kurla',
+              }).single
+              as WakeLadderChanged;
+      expect(event.stationId, 'kurla');
+    });
+
     test('the wake ladder and wind-down flags carry both polarities', () {
       expect(
         (parseServiceData({'wakeLadderLive': true}).single as WakeLadderChanged)
@@ -279,10 +290,7 @@ void main() {
     String startRideBody() {
       final start = source.indexOf('Future<bool> startRide({');
       expect(start, greaterThan(-1), reason: 'startRide is gone');
-      final end = source.indexOf(
-        '/// The rider pressed End journey.',
-        start,
-      );
+      final end = source.indexOf('/// The rider pressed End journey.', start);
       expect(end, greaterThan(start), reason: 'startRide has no end');
       return source.substring(start, end);
     }

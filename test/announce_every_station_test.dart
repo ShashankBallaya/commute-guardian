@@ -43,14 +43,18 @@ void main() {
       expect(
         loop.indexOf('_log('),
         lessThan(loop.indexOf('_announceEveryStation')),
-        reason: 'the SPEAK line is logged BEFORE anything is withheld, because '
+        reason:
+            'the SPEAK line is logged BEFORE anything is withheld, because '
             'replay_ride.dart parses it to reconstruct a ride',
       );
     });
 
-    test('a withheld line is logged, so the ride log cannot lie by omission', () {
-      expect(code.contains('SPEAK withheld'), isTrue);
-    });
+    test(
+      'a withheld line is logged, so the ride log cannot lie by omission',
+      () {
+        expect(code.contains('SPEAK withheld'), isTrue);
+      },
+    );
   });
 
   group('WHAT "ONLY YOUR STOP" IS STILL ALLOWED TO SAY', () {

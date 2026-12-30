@@ -93,14 +93,22 @@ class Station {
   /// one, and a per-engine copy of this formula is the drift this project has
   /// been bitten by before: the day the radius test is tuned in one copy, the
   /// others keep announcing on the old one.
-  double distanceM(double lat, double lng) {
+  double distanceM(double lat, double lng) =>
+      metresBetween(this.lat, this.lng, lat, lng);
+
+  static double metresBetween(
+    double lat1,
+    double lng1,
+    double lat2,
+    double lng2,
+  ) {
     const earthRadiusM = 6371000.0;
-    final dLat = _toRad(lat - this.lat);
-    final dLng = _toRad(lng - this.lng);
+    final dLat = _toRad(lat2 - lat1);
+    final dLng = _toRad(lng2 - lng1);
     final a =
         math.sin(dLat / 2) * math.sin(dLat / 2) +
-        math.cos(_toRad(this.lat)) *
-            math.cos(_toRad(lat)) *
+        math.cos(_toRad(lat1)) *
+            math.cos(_toRad(lat2)) *
             math.sin(dLng / 2) *
             math.sin(dLng / 2);
     return earthRadiusM * 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a));

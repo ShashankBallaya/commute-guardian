@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 
 import '../services/oem_guidance.dart';
+import '../theme/motion.dart';
 import '../theme/palette.dart';
 import '../theme/type_scale.dart';
-import '../widgets/pressable.dart';
-import '../widgets/primary_button.dart';
+import '../widgets/app_buttons.dart';
+import '../widgets/screen_header.dart';
+import '../widgets/swap.dart';
 
 /// The screen that tells a rider what their own phone brand does to this app.
 ///
@@ -80,19 +82,25 @@ class _OemGuidanceScreenState extends State<OemGuidanceScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            _Header(onBack: widget.onBack),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(22, 4, 22, 4),
+              child: ScreenHeader(
+                title: 'Keeping Travel Mode alive',
+                backKey: const Key('oem_back'),
+                onBack: widget.onBack,
+              ),
+            ),
             Expanded(
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(22, 4, 22, 20),
                 children: [
                   Text(
                     'Your ${guidance.brandLabel} needs one more setting',
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: TypeScale.display,
-                      letterSpacing: TypeScale.displayTracking,
-                      fontWeight: FontWeight.w700,
-                      color: Palette.text,
-                      height: 1.2,
+                      fontWeight: FontWeight.w600,
+                      color: context.palette.text,
+                      height: 1.1,
                     ),
                   ),
                   const SizedBox(height: 10),
@@ -107,21 +115,19 @@ class _OemGuidanceScreenState extends State<OemGuidanceScreen> {
                     'Mode without telling either of us.',
                     style: TextStyle(
                       fontSize: TypeScale.body,
-                      height: 1.5,
-                      color: Palette.textDim(0.72),
+                      height: 1.32,
+                      fontWeight: FontWeight.w600,
+                      color: context.palette.textSoft,
                     ),
                   ),
                   const SizedBox(height: 22),
-                  _StepsCard(steps: guidance.steps),
+                  _Steps(steps: guidance.steps),
                   const SizedBox(height: 18),
                   // CROSSFADED, NOT SWAPPED. A control that vanishes and is
                   // replaced by a paragraph in one frame reads as a glitch,
                   // and this particular swap lands the moment a rider has just
                   // pressed something, which is when they are watching hardest.
-                  AnimatedSwitcher(
-                    duration: const Duration(milliseconds: 200),
-                    switchInCurve: const Cubic(0.23, 1, 0.32, 1),
-                    switchOutCurve: const Cubic(0.23, 1, 0.32, 1),
+                  Swap(
                     child: _deepLinkWorked == false
                         ? Text(
                             key: const Key('oem_open_unavailable'),
@@ -130,14 +136,15 @@ class _OemGuidanceScreenState extends State<OemGuidanceScreen> {
                             textAlign: TextAlign.center,
                             style: TextStyle(
                               fontSize: TypeScale.label,
-                              height: 1.45,
-                              color: Palette.textDim(0.55),
+                              height: 1.3,
+                              fontWeight: FontWeight.w600,
+                              color: context.palette.textSoft,
                             ),
                           )
-                        : PrimaryButton(
+                        : AppButton(
                             key: const Key('oem_open_setting'),
                             label: 'Open the setting',
-                            filled: false,
+                            tone: ButtonTone.tint,
                             onTap: _openSetting,
                           ),
                   ),
@@ -158,7 +165,10 @@ class _OemGuidanceScreenState extends State<OemGuidanceScreen> {
 /// The pinned foot: the one control this screen exists to offer, and the one
 /// sentence that keeps it honest.
 class _Confirmation extends StatelessWidget {
-  const _Confirmation({required this.acknowledged, required this.onAcknowledge});
+  const _Confirmation({
+    required this.acknowledged,
+    required this.onAcknowledge,
+  });
 
   final bool acknowledged;
   final VoidCallback onAcknowledge;
@@ -168,20 +178,17 @@ class _Confirmation extends StatelessWidget {
     return Container(
       // A hairline rather than a card, so the foot reads as the edge of the
       // document above it rather than as a fourth surface.
-      decoration: const BoxDecoration(
-        border: Border(top: BorderSide(color: Palette.hairline)),
+      decoration: BoxDecoration(
+        border: Border(top: BorderSide(color: context.palette.hairline)),
       ),
       padding: const EdgeInsets.fromLTRB(22, 14, 22, 12),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          PrimaryButton(
+          AppButton(
             key: const Key('oem_acknowledge'),
             label: acknowledged ? 'Done' : 'I have done this',
-            // WHITE, NOT CRIMSON. Crimson means END A RIDE and nothing else
-            // may wear it. White is the primary action of the screen in front
-            // of the rider, which this is.
             onTap: onAcknowledge,
             enabled: !acknowledged,
           ),
@@ -193,9 +200,10 @@ class _Confirmation extends StatelessWidget {
             'The app cannot check this setting. This is your own note.',
             textAlign: TextAlign.center,
             style: TextStyle(
-              fontSize: TypeScale.caption,
-              height: 1.4,
-              color: Palette.textDim(0.45),
+              fontSize: TypeScale.small,
+              height: 1.3,
+              fontWeight: FontWeight.w600,
+              color: context.palette.textSoft,
             ),
           ),
         ],
@@ -212,23 +220,22 @@ class _Confirmation extends StatelessWidget {
 /// resolve into a disposed State and are only harmless because every one of
 /// them checks `mounted`. An interval cannot outlive the animation it belongs
 /// to.
-class _StepsCard extends StatefulWidget {
-  const _StepsCard({required this.steps});
+class _Steps extends StatefulWidget {
+  const _Steps({required this.steps});
 
   final List<String> steps;
 
   @override
-  State<_StepsCard> createState() => _StepsCardState();
+  State<_Steps> createState() => _StepsState();
 }
 
-class _StepsCardState extends State<_StepsCard>
-    with SingleTickerProviderStateMixin {
+class _StepsState extends State<_Steps> with SingleTickerProviderStateMixin {
   /// 40 ms between rows (inside the 30 to 80 ms band a stagger reads in) and
   /// 240 ms for each row's own fade. The whole cascade for five steps is
   /// therefore 400 ms, while no single element is on screen for longer than
   /// 240, which is the number that decides whether motion feels quick.
-  static const _step = Duration(milliseconds: 40);
-  static const _fade = Duration(milliseconds: 240);
+  static const _step = Motion.stagger;
+  static const _fade = Motion.enter;
 
   late final AnimationController _controller;
 
@@ -260,31 +267,27 @@ class _StepsCardState extends State<_StepsCard>
   @override
   Widget build(BuildContext context) {
     final total = _controller.duration!.inMilliseconds;
-    return Container(
-      decoration: Palette.glassCard(radius: 20),
-      padding: const EdgeInsets.fromLTRB(18, 18, 18, 18),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          for (final (index, step) in widget.steps.indexed) ...[
-            if (index > 0) const SizedBox(height: 16),
-            _Step(
-              number: index + 1,
-              text: step,
-              progress: CurvedAnimation(
-                parent: _controller,
-                curve: Interval(
-                  (_step.inMilliseconds * index) / total,
-                  (_step.inMilliseconds * index + _fade.inMilliseconds) / total,
-                  // A strong ease-out, the same curve the press feedback uses.
-                  // Flutter's stock curves are too soft to read at 240 ms.
-                  curve: const Cubic(0.23, 1, 0.32, 1),
-                ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final (index, step) in widget.steps.indexed) ...[
+          _Step(
+            number: index + 1,
+            isLast: index == widget.steps.length - 1,
+            text: step,
+            progress: CurvedAnimation(
+              parent: _controller,
+              curve: Interval(
+                (_step.inMilliseconds * index) / total,
+                (_step.inMilliseconds * index + _fade.inMilliseconds) / total,
+                // A strong ease-out, the same curve the press feedback uses.
+                // Flutter's stock curves are too soft to read at 240 ms.
+                curve: Motion.easeOut,
               ),
             ),
-          ],
+          ),
         ],
-      ),
+      ],
     );
   }
 }
@@ -292,11 +295,13 @@ class _StepsCardState extends State<_StepsCard>
 class _Step extends StatelessWidget {
   const _Step({
     required this.number,
+    required this.isLast,
     required this.text,
     required this.progress,
   });
 
   final int number;
+  final bool isLast;
   final String text;
   final Animation<double> progress;
 
@@ -316,85 +321,70 @@ class _Step extends StatelessWidget {
           begin: const Offset(0, 0.25),
           end: Offset.zero,
         ).animate(progress),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Container(
-              width: 24,
-              height: 24,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: Palette.textDim(0.08),
-                shape: BoxShape.circle,
-              ),
-              child: Text(
-                '$number',
-                style: TextStyle(
-                  fontSize: TypeScale.caption,
-                  fontWeight: FontWeight.w700,
-                  color: Palette.textDim(0.8),
+        child: CustomPaint(
+          painter: isLast ? null : _StepLine(context.palette.central),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              // A stop on the line, with its number in it: the steps are done
+              // in order, the way stations are passed.
+              Container(
+                width: 28,
+                height: 28,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: context.palette.ground,
+                  shape: BoxShape.circle,
+                  border: Border.all(color: context.palette.central, width: 3),
                 ),
-              ),
-            ),
-            const SizedBox(width: 14),
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.only(top: 2),
                 child: Text(
-                  text,
-                  style: const TextStyle(
-                    fontSize: TypeScale.body,
-                    height: 1.5,
-                    color: Palette.text,
+                  '$number',
+                  textScaler: TextScaler.noScaling,
+                  style: TextStyle(
+                    fontSize: 14,
+                    height: 1,
+                    fontWeight: FontWeight.w700,
+                    color: context.palette.text,
                   ),
                 ),
               ),
-            ),
-          ],
+              const SizedBox(width: 14),
+              Expanded(
+                child: Padding(
+                  padding: EdgeInsets.only(top: 3, bottom: isLast ? 0 : 20),
+                  child: Text(
+                    text,
+                    style: TextStyle(
+                      fontSize: TypeScale.body,
+                      height: 1.32,
+                      fontWeight: FontWeight.w600,
+                      color: context.palette.text,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
   }
 }
 
-class _Header extends StatelessWidget {
-  const _Header({required this.onBack});
+class _StepLine extends CustomPainter {
+  const _StepLine(this.color);
 
-  final VoidCallback onBack;
+  final Color color;
 
   @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(14, 10, 22, 10),
-      child: Row(
-        children: [
-          Pressable(
-            key: const Key('oem_back'),
-            onTap: onBack,
-            child: const Padding(
-              padding: EdgeInsets.all(8),
-              child: Icon(Icons.chevron_left, color: Palette.text, size: 24),
-            ),
-          ),
-          const SizedBox(width: 2),
-          // EXPANDED, and it was overflowing without it at every size this app
-          // is measured at, 412 px included. A header title is the one string
-          // on a screen that cannot be allowed to push a back button off the
-          // edge, and a rider at a large text scale meets that first.
-          const Expanded(
-            child: Text(
-              'Keeping Travel Mode alive',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: TypeScale.heading,
-                fontWeight: FontWeight.w700,
-                color: Palette.text,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
+  void paint(Canvas canvas, Size size) => canvas.drawLine(
+    const Offset(14, 14),
+    Offset(14, size.height + 2),
+    Paint()
+      ..color = color
+      ..strokeWidth = 3,
+  );
+
+  @override
+  bool shouldRepaint(_StepLine old) => old.color != color;
 }

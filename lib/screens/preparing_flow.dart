@@ -7,10 +7,13 @@ import '../models/app_settings.dart';
 import '../services/audio_output_gateway.dart';
 import '../services/commit_announcer.dart';
 import '../services/permissions_gateway.dart';
+import '../services/route_legs.dart';
 import '../services/spoken_copy.dart';
 import '../state/journey_providers.dart';
 import '../state/ride_providers.dart';
 import '../state/settings_providers.dart';
+import '../widgets/line_strip.dart';
+import '../widgets/swap.dart';
 import 'preparing_screen.dart';
 import 'route_picker_sheet.dart';
 
@@ -103,6 +106,9 @@ class _PreparingFlowState extends ConsumerState<PreparingFlow>
       vsync: this,
       duration: commitWindow,
       value: 1,
+      // It shows the time left to cancel, so it keeps that time even on a
+      // phone set to remove animations.
+      animationBehavior: AnimationBehavior.preserve,
     );
     _earphonesConnected = widget.report.earphonesConnected;
     _volumeLow = widget.report.volumeLow;
@@ -200,6 +206,7 @@ class _PreparingFlowState extends ConsumerState<PreparingFlow>
       _viaLabel = via;
       _stage = _Stage.committing;
     });
+    unawaited(_findLastRide());
     unawaited(_runCommitWindow());
   }
 
@@ -252,6 +259,9 @@ class _PreparingFlowState extends ConsumerState<PreparingFlow>
       destinationName: widget.destinationName,
       options: options,
       chosenChainIds: ref.read(journeyDraftProvider).routeChainIds,
+      linesById:
+          ref.read(stationRepositoryProvider).valueOrNull?.linesById ??
+          const {},
     );
     if (!mounted) return null;
     if (chosen != null) {
@@ -332,6 +342,59 @@ class _PreparingFlowState extends ConsumerState<PreparingFlow>
   /// THE UTTERANCE IS NOT STOPPED. iOS sends no `didCancel` for `tts.stop()`,
   /// so stopping one is a completion that never arrives. It finishes into a
   /// disposed widget, which costs a second of trailing audio and nothing else.
+  /// How long this same ride took the last time it was finished, for the
+  /// rider's own sense of whether there is time to sleep.
+  int? _lastRideMinutes;
+
+  /// An extra, so nothing waits for it and nothing can fail because of it.
+  Future<void> _findLastRide() async {
+    try {
+      final draft = ref.read(journeyDraftProvider);
+      final rides = await ref.read(appDatabaseProvider).recent(limit: 50);
+      final last = rides
+          .where(
+            (ride) =>
+                ride.reachedDestination &&
+                ride.originId == draft.originId &&
+                ride.destinationId == draft.destinationId &&
+                ride.viaLabel == _viaLabel,
+          )
+          .firstOrNull;
+      final minutes = last?.endedAt.difference(last.startedAt).inMinutes ?? 0;
+      if (mounted && minutes > 0) setState(() => _lastRideMinutes = minutes);
+    } catch (_) {}
+  }
+
+  StartCheck? _gpsCheck(NearestStation fix) {
+    if (fix.state != GpsState.located) return null;
+    final metres = fix.accuracyM?.round();
+    if (metres == null) return const StartCheck('GPS found');
+    return StartCheck(
+      metres <= 50
+          ? 'Strong GPS, within $metres m'
+          : 'GPS found, within $metres m',
+    );
+  }
+
+  StartCheck _soundCheck() {
+    if (_volumeLow) return const StartCheck('Volume is low', good: false);
+    if (_announcementsSilent) {
+      return const StartCheck(
+        'You will not hear the station names',
+        good: false,
+      );
+    }
+    if (!_earphonesConnected) {
+      return const StartCheck('The alarm will play out loud', good: false);
+    }
+    return StartCheck(
+      // Only claimed when the phone gave a number.
+      widget.report.alarmVolume == null
+          ? 'Earphones connected'
+          : 'Earphones connected, volume is good',
+    );
+  }
+
   void _cancelCommit() {
     _cancelled = true;
     _closeWindow();
@@ -435,27 +498,38 @@ class _PreparingFlowState extends ConsumerState<PreparingFlow>
   @override
   Widget build(BuildContext context) {
     final destination = widget.destinationName;
+    final committing = _stage == _Stage.committing;
+    final repo = ref.watch(stationRepositoryProvider).valueOrNull;
+    final journey = ref.watch(plannedJourneyProvider).journey;
+    final stops = repo == null || journey == null
+        ? const <RouteStop>[]
+        : routeStops(journey, repo.linesById);
+    // Before there is a plan the stop's own line is the best guess, so a
+    // Western rider does not watch an orange line turn blue.
+    final destinationId = ref.watch(journeyDraftProvider).destinationId;
+    final lineId =
+        stops.firstOrNull?.lineId ??
+        (repo == null || destinationId == null
+            ? null
+            : LineWindow.linesThrough(repo, destinationId).firstOrNull);
 
-    return switch (_stage) {
-      _Stage.locating => PreparingScreen(
+    final stage = switch (_stage) {
+      _Stage.locating || _Stage.committing => StartingScreen(
         originName: _originName,
         destinationName: destination,
-        steps: const [
-          PrepStep(
-            label: 'Finding you',
-            detail: 'This can take a few seconds indoors',
-            status: PrepStatus.active,
-          ),
-          PrepStep(label: 'Watching for your stop', status: PrepStatus.pending),
-          PrepStep(
-            label: 'Direction',
-            detail: 'Confirmed once the train moves',
-            status: PrepStatus.pending,
-          ),
-        ],
-        onCancel: () => Navigator.of(context).pop(false),
+        viaLabel: committing ? _viaLabel : null,
+        remaining: committing ? _window : null,
+        stops: committing ? stops : const [],
+        lineId: lineId,
+        lastRideMinutes: _lastRideMinutes,
+        gps: _gpsCheck(ref.watch(nearestStationProvider)),
+        sound: _soundCheck(),
+        onCancel: committing
+            ? _cancelCommit
+            : () => Navigator.of(context).pop(false),
       ),
       _Stage.notLocated => CannotLocateScreen(
+        lineId: lineId,
         originName: _originName,
         destinationName: destination,
         onRetry: () {
@@ -468,6 +542,7 @@ class _PreparingFlowState extends ConsumerState<PreparingFlow>
         onSetStation: () => Navigator.of(context).pop(false),
       ),
       _Stage.backgroundLocation => BackgroundLocationScreen(
+        lineId: lineId,
         originName: _originName,
         destinationName: destination,
         onOpenSettings: () async {
@@ -480,6 +555,7 @@ class _PreparingFlowState extends ConsumerState<PreparingFlow>
         },
       ),
       _Stage.preflight => PreflightScreen(
+        lineId: lineId,
         originName: _originName,
         destinationName: destination,
         steps: [
@@ -562,14 +638,22 @@ class _PreparingFlowState extends ConsumerState<PreparingFlow>
         onRecheck: () => unawaited(_recheckAudio()),
         recheckState: _recheck,
       ),
-      _Stage.committing => StartingScreen(
-        originName: _originName,
-        destinationName: destination,
-        viaLabel: _viaLabel,
-        remaining: _window,
-        onCancel: _cancelCommit,
-      ),
     };
+
+    // THE STAGES CROSS. They are one screen to the rider: the same two lines
+    // stay at the top while the middle answers. A hard cut on each one made
+    // the whole thing blink up to three times before a ride began.
+    //
+    // The commit window is untouched by this. Its clock is a Timer that starts
+    // with the stage, not with the animation.
+    return Swap(
+      child: KeyedSubtree(
+        // Finding the rider and the window that follows are ONE screen, so the
+        // line they are looking at carries on rather than being replaced.
+        key: ValueKey(committing ? _Stage.locating : _stage),
+        child: stage,
+      ),
+    );
   }
 }
 

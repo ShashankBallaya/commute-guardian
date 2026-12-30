@@ -31,6 +31,19 @@ void main() {
   ];
 
   group('GPS_LOST', () {
+    test('A RIDE THAT NEVER GETS A FIX SAYS SO, once', () {
+      // 29 Dec 2026. The warning measured from the last usable fix, so a ride
+      // with no fix at all, location switched off or a signal lost before the
+      // first one, had nothing to measure from and stayed silent to the end.
+      final health = RideHealth();
+      final said = <String>[];
+      for (var s = 0; s <= 1200; s += 5) {
+        said.addAll(spoken(health.onTick(t0.add(Duration(seconds: s)))));
+        if (s == 110) expect(said, isEmpty, reason: 'two minutes, not less');
+      }
+      expect(said, hasLength(1));
+    });
+
     test('a healthy stream is never remarked on', () {
       final health = RideHealth();
       fixesUntil(health, const Duration(minutes: 30));
@@ -548,7 +561,13 @@ void main() {
     // The planned corridor: three real Central stations in a line.
     final dadar = _s('dadar', 'Dadar', 19.0173761, 72.8430265, 450);
     final parel = _s('parel', 'Parel', 19.0094817, 72.8376614, 350);
-    final currey = _s('currey_road', 'Currey Road', 18.9937486, 72.8328556, 300);
+    final currey = _s(
+      'currey_road',
+      'Currey Road',
+      18.9937486,
+      72.8328556,
+      300,
+    );
 
     // Thane, about 20 km east of that corridor and nowhere near it. This is
     // the other line, not a wobble.

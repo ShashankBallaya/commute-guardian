@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../theme/motion.dart';
 import '../theme/palette.dart';
 
 /// Press feedback for this app's tappable surfaces.
@@ -34,7 +35,7 @@ const _pressRelease = Duration(milliseconds: 160);
 /// A strong ease-out. Flutter's stock curves are too soft to read at 110 ms:
 /// the whole point is that the movement is over almost before it is seen, and a
 /// gentle curve at this duration just looks like a dropped frame.
-const _pressCurve = Cubic(0.23, 1, 0.32, 1);
+const _pressCurve = Motion.easeOut;
 
 /// A surface that scales down slightly while held.
 class Pressable extends StatefulWidget {
@@ -139,7 +140,7 @@ class _PressableRowState extends State<PressableRow> {
           // Faint on purpose: it sits on glass that is already barely lighter
           // than the ground, and anything stronger reads as a selected state
           // that persists rather than a press that passes.
-          color: Palette.textDim(_down ? 0.06 : 0),
+          color: context.palette.text.withValues(alpha: _down ? 0.06 : 0),
           borderRadius: BorderRadius.circular(widget.radius),
         ),
         child: widget.child,

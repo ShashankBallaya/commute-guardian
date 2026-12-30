@@ -807,7 +807,10 @@ void main() {
           routeChainIds: viaThane.journey.chain.map((s) => s.id).toList(),
         );
 
-        expect(restored.chain.map((s) => s.id), viaThane.journey.chain.map((s) => s.id));
+        expect(
+          restored.chain.map((s) => s.id),
+          viaThane.journey.chain.map((s) => s.id),
+        );
         // And it is NOT what plan() would have said on its own, or this test
         // would pass with the bug still in place. COMPARED BY IDS, never by
         // length: two corridors of equal length are exactly the case that
@@ -836,9 +839,10 @@ void main() {
 
         expect(
           restored.chain.map((s) => s.id),
-          planner.plan(originId: 'ghansoli', destinationId: 'csmt').chain.map(
-            (s) => s.id,
-          ),
+          planner
+              .plan(originId: 'ghansoli', destinationId: 'csmt')
+              .chain
+              .map((s) => s.id),
         );
       });
 
@@ -858,9 +862,10 @@ void main() {
 
         expect(
           restored.chain.map((s) => s.id),
-          planner.plan(originId: 'ghansoli', destinationId: 'csmt').chain.map(
-            (s) => s.id,
-          ),
+          planner
+              .plan(originId: 'ghansoli', destinationId: 'csmt')
+              .chain
+              .map((s) => s.id),
         );
       });
     });
@@ -894,5 +899,4 @@ void main() {
       );
     });
   });
-
 }

@@ -97,7 +97,8 @@ class _RecordingTts extends FlutterTts {
 /// data for the language installed.
 class _ThrowingTts extends FlutterTts {
   @override
-  Future<dynamic> setVolume(double volume) async => throw StateError('no engine');
+  Future<dynamic> setVolume(double volume) async =>
+      throw StateError('no engine');
 
   @override
   Future<dynamic> speak(String text, {bool focus = false}) async =>

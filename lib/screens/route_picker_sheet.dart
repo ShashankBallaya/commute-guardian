@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
+import '../models/line.dart';
 import '../models/route_option.dart';
+import '../services/route_legs.dart';
 import '../theme/palette.dart';
 import '../theme/type_scale.dart';
 import '../widgets/pressable.dart';
@@ -39,15 +41,12 @@ Future<List<String>?> showRoutePicker({
   required String destinationName,
   required List<RouteOption> options,
   required List<String>? chosenChainIds,
+  Map<String, Line> linesById = const {},
 }) {
   return showModalBottomSheet<List<String>>(
     context: context,
-    // OPAQUE, and Palette says why in its own words: [surfaceSolid] exists
-    // "for surfaces that must stay opaque because they float over arbitrary
-    // content (sheets, snackbars)". The glass fill is nearly invisible alone
-    // and only reads as a card against the flat ground.
-    backgroundColor: Palette.surfaceSolid,
-    barrierColor: Palette.ground.withValues(alpha: 0.72),
+    backgroundColor: context.palette.sheet,
+    barrierColor: context.palette.ground.withValues(alpha: 0.72),
     // The list is short by construction, and the number is MEASURED rather
     // than capped: over 809 sampled pairs the worst on the whole network is
     // four (see `routeOptionsProvider`). ADR 0004's cap of six is unreachable
@@ -55,19 +54,17 @@ Future<List<String>?> showRoutePicker({
     // is not short, so this scrolls rather than overflows.
     isScrollControlled: true,
     showDragHandle: false,
-    // AN EDGE, BECAUSE FILL ALONE IS NOT ONE. Seen on the 3T at real size: the
-    // sheet ground (#111926) against the dimmed scaffold behind it separates by
-    // a few points of luminance, so the panel read as a slightly lighter
-    // region rather than as a surface that had arrived. `Palette.glassCard`
-    // never relies on fill either; it always carries the hairline as well.
-    shape: const RoundedRectangleBorder(
-      side: BorderSide(color: Palette.hairline),
-      borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+    // An edge as well as a fill: against the dimmed screen behind it the fill
+    // alone separates by only a few points of light.
+    shape: RoundedRectangleBorder(
+      side: BorderSide(color: context.palette.hairline),
+      borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
     ),
     builder: (context) => RoutePickerSheet(
       destinationName: destinationName,
       options: options,
       chosenChainIds: chosenChainIds,
+      linesById: linesById,
     ),
   );
 }
@@ -80,6 +77,7 @@ class RoutePickerSheet extends StatelessWidget {
     required this.destinationName,
     required this.options,
     required this.chosenChainIds,
+    this.linesById = const {},
   });
 
   final String destinationName;
@@ -88,6 +86,10 @@ class RoutePickerSheet extends StatelessWidget {
   /// What she is riding right now, so the sheet can say which one that is. Null
   /// on the ordinary journey, where the first option is the default.
   final List<String>? chosenChainIds;
+
+  /// The network's lines, so each route can be drawn in their colours. Without
+  /// them the rows say everything in words.
+  final Map<String, Line> linesById;
 
   @override
   Widget build(BuildContext context) {
@@ -105,16 +107,16 @@ class RoutePickerSheet extends StatelessWidget {
           children: [
             const _Grabber(),
             Padding(
-              padding: const EdgeInsets.fromLTRB(20, 4, 20, 14),
+              padding: const EdgeInsets.fromLTRB(22, 4, 22, 16),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
                     'Which way to $destinationName?',
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: TypeScale.title,
                       fontWeight: FontWeight.w600,
-                      color: Palette.text,
+                      color: context.palette.text,
                     ),
                   ),
                   const SizedBox(height: 6),
@@ -126,22 +128,23 @@ class RoutePickerSheet extends StatelessWidget {
                     'We wake you at the changes on the route you pick.',
                     style: TextStyle(
                       fontSize: TypeScale.label,
-                      height: 1.4,
-                      color: Palette.textDim(0.6),
+                      height: 1.28,
+                      fontWeight: FontWeight.w600,
+                      color: context.palette.textSoft,
                     ),
                   ),
                 ],
               ),
             ),
             Flexible(
-              child: ListView.separated(
+              child: ListView.builder(
                 shrinkWrap: true,
-                padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+                padding: const EdgeInsets.fromLTRB(22, 0, 22, 12),
                 itemCount: options.length,
-                separatorBuilder: (_, _) => const SizedBox(height: 10),
                 itemBuilder: (context, index) {
                   final option = options[index];
-                  return _RouteCard(
+                  return _RouteRow(
+                    linesById: linesById,
                     option: option,
                     // The first is what the planner would have given her
                     // silently, and it stays first: offering a choice must not
@@ -162,13 +165,8 @@ class RoutePickerSheet extends StatelessWidget {
 
 /// The bar that says this sheet can be pulled down.
 ///
-/// Material's own `showDragHandle` is off because it draws from the theme's
-/// colour scheme rather than from [Palette], and this app's dark glass system
-/// is locked (Figma reviews, 05-09 Jul 2026, palette revised 16 Jul).
-///
-/// NOT because a guard test would have caught it: `pressable_test.dart` bans
-/// five widget names (the Material buttons and InkWell) and a drag handle is
-/// none of them. The rule is real, the enforcement here is the palette.
+/// Material's own `showDragHandle` is off because it takes its colour from the
+/// theme's colour scheme rather than from [Palette].
 class _Grabber extends StatelessWidget {
   const _Grabber();
 
@@ -180,7 +178,7 @@ class _Grabber extends StatelessWidget {
         height: 4,
         margin: const EdgeInsets.only(top: 12, bottom: 10),
         decoration: BoxDecoration(
-          color: Palette.textDim(0.18),
+          color: context.palette.textFaint,
           borderRadius: BorderRadius.circular(2),
         ),
       ),
@@ -188,106 +186,203 @@ class _Grabber extends StatelessWidget {
   }
 }
 
-/// One way to make the journey.
-class _RouteCard extends StatelessWidget {
-  const _RouteCard({
+/// One way to make the journey. The whole row is the choice.
+class _RouteRow extends StatelessWidget {
+  const _RouteRow({
     required this.option,
+    required this.linesById,
     required this.isDefault,
     required this.isCurrent,
     required this.onTap,
   });
 
   final RouteOption option;
+  final Map<String, Line> linesById;
   final bool isDefault;
   final bool isCurrent;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    return Pressable(
-      onTap: onTap,
-      child: Container(
-        // 48 dp is the floor for anything a rider hits standing on a moving
-        // train. Two lines plus this padding measure about 68, so it clears the
-        // floor with room rather than by a hair, and the padding is what does
-        // it rather than a minimum that could be silently lost.
-        padding: const EdgeInsets.fromLTRB(16, 14, 14, 14),
-        decoration: Palette.glassCard(radius: 18).copyWith(
-          // ONE ELEVATION SIGNAL, not two. The chosen route is said with the
-          // border it already has, brightened, rather than with a second fill
-          // or a coloured edge. Crimson is not available here at any strength:
-          // it means END A RIDE and nothing else may wear it.
-          border: Border.all(
-            color: isCurrent ? Palette.textDim(0.34) : Palette.hairline,
+    final palette = context.palette;
+    final marker = isCurrent
+        ? 'Riding this'
+        : isDefault
+        ? 'Usual'
+        : null;
+    final legs = linesById.isEmpty
+        ? const <RouteLeg>[]
+        : journeyLegs(option.journey, linesById);
+    return Semantics(
+      button: true,
+      child: Pressable(
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(0, 14, 0, 16),
+          decoration: BoxDecoration(
+            border: Border(top: BorderSide(color: palette.hairline)),
           ),
-        ),
-        child: Row(
-          // TOP ALIGNED, not centred. Centred, the marker landed in the gap
-          // between the route name and its numbers and read as belonging to
-          // neither. It labels the ROUTE, so it sits on the route's line.
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.baseline,
+                textBaseline: TextBaseline.alphabetic,
                 children: [
-                  Text(
-                    option.viaLabel ?? 'Direct, no change',
-                    style: const TextStyle(
-                      fontSize: TypeScale.bodyLarge,
-                      fontWeight: FontWeight.w600,
-                      color: Palette.text,
+                  Expanded(
+                    child: Text(
+                      option.viaLabel ?? 'Direct, no change',
+                      style: TextStyle(
+                        fontSize: TypeScale.row,
+                        fontWeight: FontWeight.w600,
+                        color: palette.text,
+                      ),
                     ),
                   ),
-                  const SizedBox(height: 5),
-                  Text(
-                    option.factsLine,
-                    style: TextStyle(
-                      fontSize: TypeScale.label,
-                      color: Palette.textDim(0.62),
+                  if (marker != null) ...[
+                    const SizedBox(width: 10),
+                    Text(
+                      marker,
+                      style: TextStyle(
+                        fontSize: TypeScale.small,
+                        fontWeight: FontWeight.w600,
+                        color: palette.textSoft,
+                      ),
                     ),
-                  ),
+                  ],
                 ],
               ),
-            ),
-            if (isCurrent || isDefault) ...[
-              const SizedBox(width: 10),
-              // Optical, not mathematical: the marker is 12.5 against a 16
-              // semibold, so matching the box tops leaves it riding high. Two
-              // pixels drops it onto the same visual line.
-              Padding(
-                padding: const EdgeInsets.only(top: 2),
-                child: _Marker(label: isCurrent ? 'Riding this' : 'Usual'),
+              const SizedBox(height: 2),
+              Text(
+                option.factsLine,
+                style: TextStyle(
+                  fontSize: TypeScale.label,
+                  fontWeight: FontWeight.w600,
+                  color: palette.textSoft,
+                ),
               ),
+              if (legs.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                _LegStrip(
+                  legs: legs,
+                  linesById: linesById,
+                  direct: option.changes == 0,
+                ),
+              ],
             ],
-          ],
+          ),
         ),
       ),
     );
   }
 }
 
-/// A quiet word, not a badge.
-class _Marker extends StatelessWidget {
-  const _Marker({required this.label});
+/// The route as its lines, one after another, with a ring where the rider
+/// changes. Each stretch is the same length: the stop count is in words above,
+/// and a two-stop leg drawn to scale would have no room for its name.
+class _LegStrip extends StatelessWidget {
+  const _LegStrip({
+    required this.legs,
+    required this.linesById,
+    required this.direct,
+  });
 
-  final String label;
+  final bool direct;
+
+  final List<RouteLeg> legs;
+  final Map<String, Line> linesById;
 
   @override
   Widget build(BuildContext context) {
-    return Text(
-      label,
-      style: TextStyle(
-        fontSize: TypeScale.caption,
-        fontWeight: FontWeight.w500,
-        // 0.48, NOT THE 0.45 THIS WAS FIRST WRITTEN AT, and the background has
-        // to be named or the number cannot be checked. Against the CARD FILL it
-        // sits on (`surfaceGlass`, #121B29), white at 45 percent is 4.41:1, under
-        // the 4.5:1 floor for text this size; 0.48 is 4.84:1 and looks the same.
-        // Measured against the scaffold ground instead it reads 4.60:1, which is
-        // the wrong surface and the reason a review disputed these digits.
-        color: Palette.textDim(0.48),
-      ),
+    final palette = context.palette;
+    // A direct ride can still run over two of our records (Kasara trains start
+    // on the trunk). Nobody changes, so it is one line.
+    final shown = direct ? [legs.first] : legs;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SizedBox(
+          height: 18,
+          child: CustomPaint(
+            painter: _LegPainter([
+              for (final leg in shown) palette.line(leg.lineId),
+            ], palette),
+          ),
+        ),
+        const SizedBox(height: 5),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            for (final leg in shown)
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: Text(
+                    shown.length > 2
+                        ? linesById[leg.lineId]!.shortName
+                        : '${linesById[leg.lineId]!.shortName} line',
+                    style: TextStyle(
+                      fontSize: TypeScale.small,
+                      height: 1.2,
+                      fontWeight: FontWeight.w600,
+                      color: palette.textSoft,
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ],
     );
   }
+}
+
+class _LegPainter extends CustomPainter {
+  const _LegPainter(this.colors, this.palette);
+
+  final List<Color> colors;
+  final Palette palette;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final y = size.height / 2;
+    final step = size.width / colors.length;
+    double at(int i) => i == 0
+        ? 6
+        : i == colors.length
+        ? size.width - 8
+        : step * i + 4;
+    for (var i = 0; i < colors.length; i++) {
+      canvas.drawLine(
+        Offset(at(i), y),
+        Offset(at(i + 1), y),
+        Paint()
+          ..color = colors[i]
+          ..strokeWidth = 4,
+      );
+    }
+    void ring(double x, Color color, double r, double w) => canvas
+      ..drawCircle(Offset(x, y), r, Paint()..color = palette.sheet)
+      ..drawCircle(
+        Offset(x, y),
+        r,
+        Paint()
+          ..color = color
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = w,
+      );
+    canvas.drawCircle(Offset(at(0), y), 5.5, Paint()..color = colors.first);
+    for (var i = 1; i < colors.length; i++) {
+      ring(at(i), palette.text, 5, 2.5);
+    }
+    ring(at(colors.length), colors.last, 6, 3);
+  }
+
+  @override
+  bool shouldRepaint(_LegPainter old) =>
+      old.palette != palette ||
+      old.colors.length != colors.length ||
+      [
+        for (var i = 0; i < colors.length; i++) old.colors[i] != colors[i],
+      ].contains(true);
 }

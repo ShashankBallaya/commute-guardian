@@ -32,7 +32,9 @@ void main() {
   final manifest = File(
     'android/app/src/main/AndroidManifest.xml',
   ).readAsStringSync();
-  final client = File('lib/services/ride_service_client.dart').readAsStringSync();
+  final client = File(
+    'lib/services/ride_service_client.dart',
+  ).readAsStringSync();
 
   test('THE DART NAMES THE META-DATA, not the drawable', () {
     // The commonest way to get this wrong is to pass the drawable name, which

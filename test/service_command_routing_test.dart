@@ -38,9 +38,7 @@ void main() {
   }
 
   setUpAll(() {
-    client = File(
-      'lib/services/ride_service_client.dart',
-    ).readAsStringSync();
+    client = File('lib/services/ride_service_client.dart').readAsStringSync();
     handler = File(
       'lib/foreground/geofence_task_handler.dart',
     ).readAsStringSync();
@@ -57,14 +55,16 @@ void main() {
     expect(
       onReceiveData,
       contains('wakeEnabledPrefix'),
-      reason: 'the wake toggle is sent with sendDataToTask, so it arrives in '
+      reason:
+          'the wake toggle is sent with sendDataToTask, so it arrives in '
           'onReceiveData. A case anywhere else is never reached, and the '
           'rider cannot switch off their own alarm.',
     );
     expect(
       onNotificationButtonPressed,
       isNot(contains('wakeEnabledPrefix')),
-      reason: 'onNotificationButtonPressed receives notification button IDs, '
+      reason:
+          'onNotificationButtonPressed receives notification button IDs, '
           'never a sendDataToTask payload. This is where the case used to be.',
     );
   });
@@ -76,14 +76,12 @@ void main() {
     //
     // Two shapes are sent: a bare literal ('test_tts') and a prefix constant
     // interpolated with a value ('$wakeEnabledPrefix$enabled').
-    final literals = RegExp(r"sendDataToTask\('([a-z_]+)'\)")
-        .allMatches(client)
-        .map((m) => m.group(1)!)
-        .toSet();
-    final prefixes = RegExp(r"sendDataToTask\('\$(\w+)")
-        .allMatches(client)
-        .map((m) => m.group(1)!)
-        .toSet();
+    final literals = RegExp(
+      r"sendDataToTask\('([a-z_]+)'\)",
+    ).allMatches(client).map((m) => m.group(1)!).toSet();
+    final prefixes = RegExp(
+      r"sendDataToTask\('\$(\w+)",
+    ).allMatches(client).map((m) => m.group(1)!).toSet();
 
     expect(
       literals,

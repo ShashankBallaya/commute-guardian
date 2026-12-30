@@ -28,7 +28,15 @@ import '../theme/palette.dart';
 /// draw there is already over budget. This spring only runs while a finger is
 /// on it or for the ~0.35 s after release, so it costs nothing on the journey.
 class PulseSwitch extends StatefulWidget {
-  const PulseSwitch({super.key, required this.value, required this.onChanged});
+  const PulseSwitch({
+    super.key,
+    required this.value,
+    required this.onChanged,
+    this.line,
+  });
+
+  /// The colour it wears when on. Central when the screen has no line.
+  final Color? line;
 
   final bool value;
   final ValueChanged<bool> onChanged;
@@ -36,10 +44,10 @@ class PulseSwitch extends StatefulWidget {
   /// Sized so the whole control clears the 48 dp floor this project measures
   /// against, with the visible track smaller than its target.
   static const trackWidth = 52.0;
-  static const trackHeight = 31.0;
-  static const thumbDiameter = 25.0;
+  static const trackHeight = 30.0;
+  static const thumbDiameter = 21.0;
 
-  static double get _travel => trackWidth - thumbDiameter - 6;
+  static double get _travel => trackWidth - thumbDiameter - 9;
 
   @override
   State<PulseSwitch> createState() => _PulseSwitchState();
@@ -97,12 +105,11 @@ class _PulseSwitchState extends State<PulseSwitch>
       _pos.value = target;
       return;
     }
-    _pos.animateWith(
-      SpringSimulation(spring, _pos.value, target, velocity),
-    );
+    _pos.animateWith(SpringSimulation(spring, _pos.value, target, velocity));
   }
 
-  bool get _reducedMotion => MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+  bool get _reducedMotion =>
+      MediaQuery.maybeDisableAnimationsOf(context) ?? false;
 
   /// Commit, with the haptic on the SAME frame as the visual change. Causality
   /// and harmony: the touch answers the thing the rider just did, at the moment
@@ -136,8 +143,7 @@ class _PulseSwitchState extends State<PulseSwitch>
   }
 
   void _onDragEnd(DragEndDetails details) {
-    final velocity =
-        details.velocity.pixelsPerSecond.dx / PulseSwitch._travel;
+    final velocity = details.velocity.pixelsPerSecond.dx / PulseSwitch._travel;
     // THE SIGN OF THE VELOCITY DECIDES, not the position. A rider who flicks
     // left from the right-hand side means "off", even though the thumb is
     // still nearer "on" at the instant they let go.
@@ -204,7 +210,12 @@ class _PulseSwitchState extends State<PulseSwitch>
                       PulseSwitch.trackWidth,
                       PulseSwitch.trackHeight,
                     ),
-                    painter: _PulseSwitchPainter(t: t, pressed: _pressed),
+                    painter: _PulseSwitchPainter(
+                      t: t,
+                      pressed: _pressed,
+                      line: widget.line ?? context.palette.central,
+                      palette: context.palette,
+                    ),
                   );
                 },
               ),
@@ -217,7 +228,15 @@ class _PulseSwitchState extends State<PulseSwitch>
 }
 
 class _PulseSwitchPainter extends CustomPainter {
-  const _PulseSwitchPainter({required this.t, required this.pressed});
+  const _PulseSwitchPainter({
+    required this.t,
+    required this.pressed,
+    required this.line,
+    required this.palette,
+  });
+
+  final Color line;
+  final Palette palette;
 
   final double t;
   final bool pressed;
@@ -232,34 +251,36 @@ class _PulseSwitchPainter extends CustomPainter {
     // the end, so the whole control moves as one thing.
     canvas.drawRRect(
       track,
-      Paint()
-        ..color = Color.lerp(Palette.textDim(0.12), Palette.greenSoft, t)!,
+      Paint()..color = Color.lerp(palette.well, line, t)!,
     );
     canvas.drawRRect(
       track,
       Paint()
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 1
-        ..color = Color.lerp(Palette.textDim(0.18), Palette.dotGreen, t * 0.5)!,
+        ..strokeWidth = 1.5
+        ..color = Color.lerp(palette.textFaint, line, t)!,
     );
 
     // The thumb WIDENS while held, which is the press feedback: it reads as
     // the control taking the weight of the finger.
     final grow = pressed ? 4.0 : 0.0;
     const d = PulseSwitch.thumbDiameter;
-    final travel = size.width - d - 6;
-    final left = 3 + travel * t;
+    final travel = size.width - d - 9;
+    final left = 4.5 + travel * t;
     final thumb = RRect.fromRectAndRadius(
       Rect.fromLTWH(left - grow / 2, (size.height - d) / 2, d + grow, d),
       const Radius.circular(d / 2),
     );
     canvas.drawRRect(
       thumb,
-      Paint()..color = Color.lerp(Palette.textDim(0.55), Palette.dotGreen, t)!,
+      Paint()..color = Color.lerp(palette.textFaint, palette.onFill, t)!,
     );
   }
 
   @override
   bool shouldRepaint(_PulseSwitchPainter old) =>
-      old.t != t || old.pressed != pressed;
+      old.t != t ||
+      old.pressed != pressed ||
+      old.line != line ||
+      old.palette != palette;
 }

@@ -40,9 +40,8 @@ void main() {
       .replaceAll(RegExp(r'\s+'), ' ');
 
   /// Whether [code] really refuses [question], rather than mentioning it.
-  bool refuses(String code, String question) => bodyOf(
-    code,
-  ).contains('$question coder: NSCoder ) -> Bool { false }');
+  bool refuses(String code, String question) =>
+      bodyOf(code).contains('$question coder: NSCoder ) -> Bool { false }');
 
   group('THE APP NEVER ARCHIVES UIKIT STATE', () {
     // The two iOS 13+ actually calls.

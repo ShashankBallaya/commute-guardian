@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -54,6 +56,20 @@ void main() {
       );
     },
   );
+
+  test('AN ANSWER FASTER THAN THE PHONE still gives the volume back', () async {
+    // 29 Dec 2026. The raise may take two seconds, and a rider who is awake
+    // answers in one. The stand-down then found nothing remembered and left,
+    // the raise landed after it, and the phone stayed at our volume.
+    service.raisedFrom = 0.2;
+    service.raiseGate = Completer<void>();
+    await emit(const WakeLadderChanged(true));
+    await emit(const WakeLadderChanged(false));
+    service.raiseGate!.complete();
+    await Future<void>.delayed(const Duration(milliseconds: 5));
+
+    expect(service.commands.last, 'restoreAlarmVolume:0.2');
+  });
 
   test('A RIDER ALREADY LOUD ENOUGH IS LEFT COMPLETELY ALONE', () async {
     // raiseAlarmVolume returns null when it changed nothing, and a null must

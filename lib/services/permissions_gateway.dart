@@ -18,18 +18,12 @@ class PermissionsGateway {
   Future<bool> requestWhileInUse() async =>
       (await Permission.locationWhenInUse.request()).isGranted;
 
-  Future<bool> hasWhileInUse() async =>
-      Permission.locationWhenInUse.status.then((s) => s.isGranted);
-
   /// Background location, the grant this whole product depends on.
   ///
-  /// On Android 11+ asking here does NOT show a dialog with an "Allow all the
-  /// time" option; the OS sends the rider to Settings instead. That is why
-  /// onboarding has a screen for it rather than a prompt, and why the screen
-  /// tells them which label to hunt for.
-  Future<bool> requestAlways() async =>
-      (await Permission.locationAlways.request()).isGranted;
-
+  /// THERE IS NO request TWIN, on purpose. On Android 11+ asking does NOT show
+  /// a dialog with an "Allow all the time" option; the OS sends the rider to
+  /// Settings instead. That is why onboarding has a screen for it that calls
+  /// [openSettings], and why the screen tells them which label to hunt for.
   Future<bool> hasAlways() async =>
       Permission.locationAlways.status.then((s) => s.isGranted);
 

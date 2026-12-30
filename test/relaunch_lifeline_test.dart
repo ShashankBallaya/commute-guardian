@@ -36,11 +36,32 @@ void main() {
   /// railway "on the corridor". See ride_resume_test.dart, where the first
   /// draft of that mistake is written up.
   final homeward = [
-    'csmt', 'masjid', 'sandhurst_road', 'byculla', 'chinchpokli',
-    'currey_road', 'parel', 'dadar', 'matunga', 'sion', 'kurla',
-    'vidyavihar', 'ghatkopar', 'vikhroli', 'kanjurmarg', 'bhandup', 'nahur',
-    'mulund', 'thane', 'mumbra', 'diva', 'kopar', 'dombivli', 'thakurli',
-    'kalyan', 'shahad',
+    'csmt',
+    'masjid',
+    'sandhurst_road',
+    'byculla',
+    'chinchpokli',
+    'currey_road',
+    'parel',
+    'dadar',
+    'matunga',
+    'sion',
+    'kurla',
+    'vidyavihar',
+    'ghatkopar',
+    'vikhroli',
+    'kanjurmarg',
+    'bhandup',
+    'nahur',
+    'mulund',
+    'thane',
+    'mumbra',
+    'diva',
+    'kopar',
+    'dombivli',
+    'thakurli',
+    'kalyan',
+    'shahad',
   ];
 
   /// The ride the store still believes is in progress. Its fields do not
@@ -197,33 +218,37 @@ void main() {
       );
     });
 
-    test('woken for a ride, with no fix at all, is told rather than resumed',
-        () {
-      // The one combination that cannot be acted on. Notifying is honest;
-      // starting a ride on no evidence is how a rider at home is announced at.
-      expect(
-        relaunchActionFor(
-          answer: woken(),
-          ride: ride,
-          chain: chain(homeward),
-        ),
-        RelaunchAction.notify,
-      );
-    });
+    test(
+      'woken for a ride, with no fix at all, is told rather than resumed',
+      () {
+        // The one combination that cannot be acted on. Notifying is honest;
+        // starting a ride on no evidence is how a rider at home is announced at.
+        expect(
+          relaunchActionFor(
+            answer: woken(),
+            ride: ride,
+            chain: chain(homeward),
+          ),
+          RelaunchAction.notify,
+        );
+      },
+    );
 
-    test('a chain too short to have a corridor refuses, it does not resume',
-        () {
-      final fix = onTheTrain();
+    test(
+      'a chain too short to have a corridor refuses, it does not resume',
+      () {
+        final fix = onTheTrain();
 
-      expect(
-        relaunchActionFor(
-          answer: woken(lat: fix.lat, lng: fix.lng),
-          ride: ride,
-          chain: const [],
-        ),
-        RelaunchAction.notify,
-      );
-    });
+        expect(
+          relaunchActionFor(
+            answer: woken(lat: fix.lat, lng: fix.lng),
+            ride: ride,
+            chain: const [],
+          ),
+          RelaunchAction.notify,
+        );
+      },
+    );
   });
 
   group('a fix that will not state its accuracy', () {
@@ -257,8 +282,7 @@ void main() {
     /// The same flat-earth projection distanceToCorridorM uses, at the same
     /// latitude, so "1600 m" here is the number that function will compute.
     double eastBy(double metres) =>
-        73.0 +
-        metres / (111320.0 * math.cos(probeLat * math.pi / 180.0));
+        73.0 + metres / (111320.0 * math.cos(probeLat * math.pi / 180.0));
 
     const inTheGap = 1600.0; // past 1500 m, inside 1500 + 150 m
 
@@ -276,11 +300,7 @@ void main() {
       );
 
       expect(
-        relaunchActionFor(
-          answer: answer,
-          ride: ride,
-          chain: northSouth(),
-        ),
+        relaunchActionFor(answer: answer, ride: ride, chain: northSouth()),
         RelaunchAction.resume,
       );
     });
@@ -296,11 +316,7 @@ void main() {
       );
 
       expect(
-        relaunchActionFor(
-          answer: answer,
-          ride: ride,
-          chain: northSouth(),
-        ),
+        relaunchActionFor(answer: answer, ride: ride, chain: northSouth()),
         RelaunchAction.notify,
       );
     });
@@ -313,11 +329,7 @@ void main() {
       );
 
       expect(
-        relaunchActionFor(
-          answer: answer,
-          ride: ride,
-          chain: northSouth(),
-        ),
+        relaunchActionFor(answer: answer, ride: ride, chain: northSouth()),
         RelaunchAction.resume,
       );
     });
@@ -351,7 +363,8 @@ void main() {
       expect(
         writes.length,
         1,
-        reason: 'the only write belongs inside writeRideInFlight, which moves '
+        reason:
+            'the only write belongs inside writeRideInFlight, which moves '
             'the lifeline with it',
       );
     });

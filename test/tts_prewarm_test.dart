@@ -47,8 +47,7 @@ void main() {
     expect(restore, greaterThan(speak), reason: 'volume restores after it');
   });
 
-  test('IT IS ONE JOB, so no urgent line can land inside the muted window',
-      () {
+  test('IT IS ONE JOB, so no urgent line can land inside the muted window', () {
     // ADDED 16 SEP 2026 WITH THE PRIORITY QUEUE, and it is the reason the
     // pre-warm was rewritten rather than left alone. It used to be three jobs
     // (mute, space, restore), which left two gaps a jumping wake line could be
@@ -146,4 +145,36 @@ void main() {
       reason: 'a stamp inside one arm reports the latency of one platform',
     );
   });
+
+  test(
+    'NOTHING THE APP SAYS PLAYS OUTSIDE THE QUEUE, the greeting included',
+    () {
+      // 30 Dec 2026: the greeting had its own player and its own timing, so the
+      // origin's station clip talked over it. Every player that speaks must be
+      // started from inside an `_audio.add` job.
+      final start = source.indexOf('void _greetThenSpeak(');
+      expect(start, greaterThan(-1), reason: 'the greeting is gone');
+      final body = source.substring(start, source.indexOf('\n  }', start));
+      final firstJob = body.indexOf('_audio.add(');
+      final clip = body.indexOf('_playGreeting()');
+      final secondJob = body.lastIndexOf('_audio.add(');
+      final welcome = body.indexOf('_speakNow(line)');
+
+      expect(firstJob, greaterThan(-1));
+      expect(clip, greaterThan(firstJob), reason: 'the clip runs in the queue');
+      expect(
+        secondJob,
+        greaterThan(clip),
+        reason: 'an urgent line fits between',
+      );
+      expect(welcome, greaterThan(secondJob), reason: 'the welcome follows it');
+      expect(
+        'await _playGreeting()'.allMatches(source).length,
+        1,
+        reason: 'and from nowhere else',
+      );
+      // Queued together: anything awaited between the two lets a station in.
+      expect(body.contains('await _audio.add('), isFalse);
+    },
+  );
 }

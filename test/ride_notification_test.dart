@@ -1,5 +1,6 @@
 import 'package:commute_guardian/models/app_settings.dart';
 import 'package:commute_guardian/models/station.dart';
+import 'package:commute_guardian/services/arrival_estimate.dart';
 import 'package:commute_guardian/services/ride_notification.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -10,10 +11,7 @@ import 'package:flutter_test/flutter_test.dart';
 /// Parel for a hundred minutes. The plugin owns this notification on BOTH
 /// platforms, so this one line is also the iPhone lock screen.
 ///
-/// NO ETA, and that is a decision rather than an omission. There is no ETA
-/// anywhere in this codebase; it was scoped to Phase 3 on 29 Jul 2026 rather
-/// than shipped as a fabricated time, because a wrong arrival time is worse
-/// than none in a product whose whole promise is when to wake you.
+/// THE ESTIMATE is there only when the ride has one, and it is always a range.
 void main() {
   final chain = [
     _s('kalyan', 'Kalyan'),
@@ -27,14 +25,39 @@ void main() {
     // Two stations reached (Kalyan, Thakurli), the train is between Thakurli
     // and Dombivli.
     expect(
-      rideProgressLine(
+      _words(
         chain: chain,
         reachedIndex: 1,
         atStation: false,
         language: AppLanguage.english,
       ),
-      'Next: Dombivli, 3 stops to go',
+      '3 stops to go | Next: Dombivli',
     );
+  });
+
+  test('near the stop it says how long, as a range', () {
+    expect(
+      _words(
+        chain: chain,
+        reachedIndex: 1,
+        atStation: false,
+        language: AppLanguage.english,
+        arrival: (from: 8, to: 13),
+      ),
+      '3 stops to go | Next: Dombivli. Diva Junction in about 8 to 13 min',
+    );
+  });
+
+  test('while the alarm rings it names the station to get off at', () {
+    // On a ride with a change that is NOT the last station of the chain.
+    expect(wakeNotification(chain, 'dombivli', AppLanguage.english), (
+      title: 'Wake up',
+      text: 'Dombivli is next',
+    ));
+    expect(wakeNotification(chain, null, AppLanguage.english), (
+      title: 'Wake up',
+      text: 'Your stop is next',
+    ));
   });
 
   test('the last leg counts no stops, it names the arrival', () {
@@ -42,13 +65,13 @@ void main() {
     // read it on a phone. The rider on the last leg does not want a number
     // either; they want to know the next door that opens is theirs.
     expect(
-      rideProgressLine(
+      _words(
         chain: chain,
         reachedIndex: 3,
         atStation: false,
         language: AppLanguage.english,
       ),
-      'Next: Diva Junction, your stop',
+      'Your stop is next | Next: Diva Junction',
     );
   });
 
@@ -59,13 +82,13 @@ void main() {
     // a locked phone while the doors are open wants the name of the platform
     // they can see, which is the one thing they can check against.
     expect(
-      rideProgressLine(
+      _words(
         chain: chain,
         reachedIndex: 2,
         atStation: true,
         language: AppLanguage.english,
       ),
-      'At Dombivli, 2 stops to go',
+      '2 stops to go | At Dombivli',
     );
   });
 
@@ -80,32 +103,52 @@ void main() {
     // alternative, counting the origin the rider is standing on, makes the
     // number mean something different before boarding than after it.
     expect(
-      rideProgressLine(
+      _words(
         chain: chain,
         reachedIndex: -1,
         atStation: false,
         language: AppLanguage.english,
       ),
-      'Next: Thakurli, 4 stops to go',
+      '4 stops to go | Next: Thakurli',
     );
   });
 
-  test('THE END OF THE CHAIN CANNOT THROW, because this runs where a crash is silent', () {
-    // The only caller is the foreground service isolate, which has no screen,
-    // so an exception there stops the ride watching and the rider finds out by
-    // missing their stop. The destination reached is a real state: the arrival
-    // fires and teardown is not instant, so an index one past the end must
-    // produce a sentence rather than a RangeError.
-    expect(
-      rideProgressLine(
-        chain: chain,
-        reachedIndex: 4,
-        atStation: true,
-        language: AppLanguage.english,
-      ),
-      'At Diva Junction',
-    );
-  });
+  test(
+    'THE END OF THE CHAIN CANNOT THROW, because this runs where a crash is silent',
+    () {
+      // The only caller is the foreground service isolate, which has no screen,
+      // so an exception there stops the ride watching and the rider finds out by
+      // missing their stop. The destination reached is a real state: the arrival
+      // fires and teardown is not instant, so an index one past the end must
+      // produce a sentence rather than a RangeError.
+      expect(
+        _words(
+          chain: chain,
+          reachedIndex: 4,
+          atStation: true,
+          language: AppLanguage.english,
+        ),
+        'Travel Mode | At Diva Junction',
+      );
+    },
+  );
+}
+
+String _words({
+  required List<Station> chain,
+  required int reachedIndex,
+  required bool atStation,
+  required AppLanguage language,
+  ArrivalRange? arrival,
+}) {
+  final words = rideNotification(
+    chain: chain,
+    reachedIndex: reachedIndex,
+    atStation: atStation,
+    language: language,
+    arrival: arrival,
+  );
+  return '${words.title} | ${words.text}';
 }
 
 Station _s(String id, String name) => Station(

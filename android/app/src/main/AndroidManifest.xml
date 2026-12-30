@@ -19,7 +19,15 @@
          release existed. -->
     <uses-permission android:name="android.permission.INTERNET" />
 
+    <!-- NOTHING LEAVES THE PHONE BY BACKUP. docs/data-inventory.md promises
+         that journey history is never backed up, and Android backs an app up to
+         the rider's Google account unless it is told not to. A restore would
+         also bring back "a ride is in flight" from an old phone. Android 12
+         and later need the rules file too: they ignore allowBackup when one
+         phone copies itself to another. -->
     <application
+        android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
         android:label="Commute Guardian"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"

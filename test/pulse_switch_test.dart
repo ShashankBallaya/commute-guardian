@@ -11,7 +11,9 @@ import 'package:flutter_test/flutter_test.dart';
 /// duration instead of a spring, no way to grab it mid-flight, and no haptic on
 /// the frame the value commits.
 void main() {
-  Future<(List<bool> changes, Widget widget)> build({bool value = false}) async {
+  Future<(List<bool> changes, Widget widget)> build({
+    bool value = false,
+  }) async {
     final changes = <bool>[];
     return (
       changes,
@@ -30,7 +32,9 @@ void main() {
   Future<List<bool>> pump(WidgetTester tester, {bool value = false}) async {
     final (changes, widget) = await build(value: value);
     await tester.pumpWidget(
-      MaterialApp(home: Scaffold(body: Center(child: widget))),
+      MaterialApp(
+        home: Scaffold(body: Center(child: widget)),
+      ),
     );
     return changes;
   }
@@ -53,7 +57,8 @@ void main() {
       expect(
         identical(tester.widget<CustomPaint>(paint).painter, before),
         isFalse,
-        reason: 'the thumb must take the weight of the finger immediately; '
+        reason:
+            'the thumb must take the weight of the finger immediately; '
             'feedback that waits for release reads as lag',
       );
 

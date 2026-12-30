@@ -1,128 +1,86 @@
 import 'package:commute_guardian/screens/preparing_screen.dart';
-import 'package:commute_guardian/theme/palette.dart';
+import 'package:commute_guardian/services/route_legs.dart';
+import 'package:commute_guardian/widgets/app_buttons.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// Screen 3, Preparing. State A (waiting for a fix), frame approved 29 Jul 2026.
 void main() {
-  const stateASteps = [
-    PrepStep(
-      label: 'Finding you',
-      detail: 'This can take a few seconds indoors',
-      status: PrepStatus.active,
-    ),
-    PrepStep(label: 'Watching for your stop', status: PrepStatus.pending),
-    PrepStep(
-      label: 'Direction',
-      detail: 'Confirmed once the train moves',
-      status: PrepStatus.pending,
-    ),
-  ];
-
-  Future<int> pumpPreparing(
+  /// [remaining] null is the wait for a fix. Reduced motion, because the dot
+  /// breathes for ever and pumpAndSettle would wait for it.
+  Future<int Function()> pumpStart(
     WidgetTester tester, {
-    List<PrepStep> steps = stateASteps,
+    double? remaining,
+    StartCheck? sound = const StartCheck('Earphones connected'),
   }) async {
     var cancels = 0;
     await tester.pumpWidget(
       MaterialApp(
-        home: PreparingScreen(
-          originName: 'Shahad',
-          destinationName: 'Kalyan',
-          steps: steps,
-          onCancel: () => cancels++,
+        home: MediaQuery(
+          data: const MediaQueryData(
+            size: Size(400, 800),
+            disableAnimations: true,
+          ),
+          child: StartingScreen(
+            originName: remaining == null ? null : 'Shahad',
+            destinationName: 'Kalyan',
+            remaining: remaining == null
+                ? null
+                : AlwaysStoppedAnimation(remaining),
+            stops: remaining == null
+                ? const []
+                : const [
+                    RouteStop('Shahad'),
+                    RouteStop('Somewhere'),
+                    RouteStop('Kalyan'),
+                  ],
+            gps: const StartCheck('Strong GPS, within 12 m'),
+            sound: sound,
+            onCancel: () => cancels++,
+          ),
         ),
       ),
     );
     await tester.pumpAndSettle();
-    return cancels;
+    return () => cancels;
   }
 
-  testWidgets('the contract is stated before anything else', (tester) async {
-    await pumpPreparing(tester);
-
-    // The last chance to catch a wrong pick, which matters when Kalyan and
-    // Kalwa are one fat-finger apart in the picker.
-    expect(find.textContaining('Shahad', findRichText: true), findsOneWidget);
-    expect(find.text("We'll wake you up before Kalyan."), findsOneWidget);
-  });
-
-  testWidgets('state A shows one thing working and the rest waiting', (
+  testWidgets('state A says it is finding the rider and claims nothing else', (
     tester,
   ) async {
-    await pumpPreparing(tester);
-
+    await pumpStart(tester);
+    expect(find.text('To Kalyan', findRichText: true), findsOneWidget);
     expect(find.text('Getting ready'), findsOneWidget);
     expect(find.text('Finding you'), findsOneWidget);
     expect(find.text('This can take a few seconds indoors'), findsOneWidget);
-    expect(find.text('Watching for your stop'), findsOneWidget);
+    // The checks are listed and none of them has an answer yet.
+    expect(find.text('GPS'), findsOneWidget);
+    expect(find.text('Strong GPS, within 12 m'), findsNothing);
+    expect(find.textContaining('Wakes you'), findsNothing);
   });
 
-  testWidgets('direction is never a pending step that can complete here', (
+  testWidgets('the window names the ride and answers its checks in turn', (
     tester,
   ) async {
-    // It cannot resolve until the train has crossed a station, so the screen
-    // says when it will happen rather than pretending to wait for it.
-    await pumpPreparing(tester);
-    expect(find.text('Confirmed once the train moves'), findsOneWidget);
+    await pumpStart(tester, remaining: 0.9);
+    expect(find.text('Starting Travel Mode'), findsOneWidget);
+    expect(find.text('Somewhere'), findsOneWidget);
+    expect(find.text('2 stations'), findsOneWidget);
+    // 300 ms in: the first answer and not the last.
+    expect(find.text('Strong GPS, within 12 m'), findsOneWidget);
+    expect(find.text('Wake-up alarm'), findsOneWidget);
+
+    await pumpStart(tester, remaining: 0.5);
+    expect(find.text('Earphones connected'), findsOneWidget);
+    expect(find.text('Wakes you 1 station before Kalyan'), findsOneWidget);
   });
 
-  testWidgets('the ring reports real steps, not a spun animation', (
+  testWidgets('A READING THE PHONE WOULD NOT GIVE IS LEFT OUT, not guessed', (
     tester,
   ) async {
-    // State A: one step in flight, nothing finished. The arc must still DRAW.
-    // Counting only finished steps passed this test at 0.0 and was wrong on a
-    // real phone: the ring was empty under "Getting ready", which reads as
-    // nothing happening. A step in flight is half earned.
-    await pumpPreparing(tester);
-    var ring = tester.widget<CircularProgressIndicator>(
-      find.byType(CircularProgressIndicator),
-    );
-    expect(ring.value, closeTo(0.5 / 3, 0.001));
-    expect(
-      ring.value,
-      greaterThan(0.0),
-      reason: 'an empty ring reads as a screen that has not started',
-    );
-
-    // Two of three done.
-    await pumpPreparing(
-      tester,
-      steps: const [
-        PrepStep(label: 'Finding you', status: PrepStatus.done),
-        PrepStep(label: 'Watching for your stop', status: PrepStatus.done),
-        PrepStep(label: 'Direction', status: PrepStatus.pending),
-      ],
-    );
-    ring = tester.widget<CircularProgressIndicator>(
-      find.byType(CircularProgressIndicator),
-    );
-    expect(ring.value, closeTo(2 / 3, 0.001));
-    expect(
-      ring.value,
-      isNot(isNull),
-      reason:
-          'a null value is an indeterminate spinner, which would be theatre',
-    );
-  });
-
-  testWidgets('a working step is amber and a waiting one is dim', (
-    tester,
-  ) async {
-    await pumpPreparing(tester);
-
-    Color dotColourNear(String label) {
-      final row = find
-          .ancestor(of: find.text(label), matching: find.byType(Row))
-          .first;
-      final box = tester.widget<Container>(
-        find.descendant(of: row, matching: find.byType(Container)).first,
-      );
-      return ((box.decoration! as BoxDecoration).color!);
-    }
-
-    expect(dotColourNear('Finding you'), Palette.dotAmber);
-    expect(dotColourNear('Watching for your stop'), isNot(Palette.dotAmber));
+    await pumpStart(tester, remaining: 0.5, sound: null);
+    expect(find.text('Sound'), findsNothing);
+    expect(find.text('Wakes you 1 station before Kalyan'), findsOneWidget);
   });
 
   group('state B, the fix did not land', () {
@@ -244,20 +202,10 @@ void main() {
       // is nudging riders toward the choice it exists to discourage.
       await pumpC(tester);
 
-      final fix = tester.widget<Text>(
-        find.descendant(
-          of: find.byKey(const Key('background_location_settings')),
-          matching: find.byType(Text),
-        ),
-      );
-      final anyway = tester.widget<Text>(
-        find.descendant(
-          of: find.byKey(const Key('background_location_start_anyway')),
-          matching: find.byType(Text),
-        ),
-      );
-      expect(fix.style!.color, Palette.ground, reason: 'dark on a white fill');
-      expect(anyway.style!.color!.a, lessThan(1.0), reason: 'dimmed, no fill');
+      AppButton button(String key) =>
+          tester.widget<AppButton>(find.byKey(Key(key)));
+      expect(button('background_location_settings').tone, ButtonTone.tint);
+      expect(button('background_location_start_anyway').tone, ButtonTone.quiet);
     });
   });
 
@@ -347,21 +295,14 @@ void main() {
 
   testWidgets('there is a way out, because a fix can hang', (tester) async {
     // A rider whose fix never lands must never be trapped watching a ring.
-    var cancelled = false;
-    await tester.pumpWidget(
-      MaterialApp(
-        home: PreparingScreen(
-          originName: 'Shahad',
-          destinationName: 'Kalyan',
-          steps: stateASteps,
-          onCancel: () => cancelled = true,
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-
-    await tester.tap(find.byKey(const Key('preparing_cancel')));
-    await tester.pumpAndSettle();
-    expect(cancelled, isTrue);
+    for (final (remaining, key) in [
+      (null, 'preparing_cancel'),
+      (0.5, 'starting_cancel'),
+    ]) {
+      final cancels = await pumpStart(tester, remaining: remaining);
+      await tester.tap(find.byKey(Key(key)));
+      await tester.pumpAndSettle();
+      expect(cancels(), 1);
+    }
   });
 }

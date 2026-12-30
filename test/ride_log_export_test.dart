@@ -34,10 +34,13 @@ void main() {
     expect(RideLogExport.recentLogs(dir), isEmpty);
   });
 
-  test('a directory that does not exist yields no logs, and does not throw', () {
-    dir.deleteSync();
-    expect(RideLogExport.recentLogs(dir), isEmpty);
-  });
+  test(
+    'a directory that does not exist yields no logs, and does not throw',
+    () {
+      dir.deleteSync();
+      expect(RideLogExport.recentLogs(dir), isEmpty);
+    },
+  );
 
   test('only ride logs go, never the database or the clip pack', () {
     writeLog('geofence_log_2026-08-21T09-00-00.000.txt');
@@ -78,30 +81,37 @@ void main() {
 
   test('with no rides yet it says so and never opens an empty sheet', () async {
     var opened = 0;
-    final export = RideLogExport(
-      shareSheet: (params) async => opened++,
-    );
+    final export = RideLogExport(shareSheet: (params) async => opened++);
 
-    expect(await export.share(from: dir), 'No ride logs yet. Take a ride first.');
+    expect(
+      await export.share(from: dir),
+      'No ride logs yet. Take a ride first.',
+    );
     expect(opened, 0);
   });
 
-  test('the sheet gets the files, a subject and a plain-English body', () async {
-    writeLog('geofence_log_2026-08-21T08-00-00.000.txt');
-    writeLog('geofence_log_2026-08-20T08-00-00.000.txt');
+  test(
+    'the sheet gets the files, a subject and a plain-English body',
+    () async {
+      writeLog('geofence_log_2026-08-21T08-00-00.000.txt');
+      writeLog('geofence_log_2026-08-20T08-00-00.000.txt');
 
-    ShareParams? sent;
-    final export = RideLogExport(shareSheet: (params) async => sent = params);
+      ShareParams? sent;
+      final export = RideLogExport(shareSheet: (params) async => sent = params);
 
-    expect(await export.share(from: dir), isNull);
-    expect(sent, isNotNull);
-    expect(sent!.files!.map((f) => f.path.split(Platform.pathSeparator).last), [
-      'geofence_log_2026-08-21T08-00-00.000.txt',
-      'geofence_log_2026-08-20T08-00-00.000.txt',
-    ]);
-    expect(sent!.subject, 'Commute Guardian ride log');
-    expect(sent!.text, 'My last 2 rides.');
-  });
+      expect(await export.share(from: dir), isNull);
+      expect(sent, isNotNull);
+      expect(
+        sent!.files!.map((f) => f.path.split(Platform.pathSeparator).last),
+        [
+          'geofence_log_2026-08-21T08-00-00.000.txt',
+          'geofence_log_2026-08-20T08-00-00.000.txt',
+        ],
+      );
+      expect(sent!.subject, 'Commute Guardian ride log');
+      expect(sent!.text, 'My last 2 rides.');
+    },
+  );
 
   test('one ride is not called "my last 1 rides"', () async {
     writeLog('geofence_log_2026-08-21T08-00-00.000.txt');
@@ -126,12 +136,14 @@ void main() {
     expect(
       body,
       contains('geofence_log_'),
-      reason: 'The ride renamed its log. recentLogs still matches the old name.',
+      reason:
+          'The ride renamed its log. recentLogs still matches the old name.',
     );
     expect(
       body,
       contains('getExternalStorageDirectory'),
-      reason: 'The ride moved its log. logDirectory still looks at the old place.',
+      reason:
+          'The ride moved its log. logDirectory still looks at the old place.',
     );
   });
 

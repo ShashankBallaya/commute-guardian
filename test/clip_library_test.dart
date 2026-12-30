@@ -75,11 +75,9 @@ void main() {
         '${dir.path}${Platform.pathSeparator}airoli__approach.wav',
       ).deleteSync();
       expect(
-        ClipLibrary.open(dir)!.clipFor(
-          'airoli',
-          ClipKind.approach,
-          expectedSentence: sentence,
-        ),
+        ClipLibrary.open(
+          dir,
+        )!.clipFor('airoli', ClipKind.approach, expectedSentence: sentence),
         isNull,
       );
     });

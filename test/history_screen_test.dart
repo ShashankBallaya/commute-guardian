@@ -112,30 +112,17 @@ void main() {
       ],
     );
 
-    Color? outcomeColour(String label) {
-      for (final t in tester.widgetList<Text>(find.byType(Text))) {
-        final root = t.textSpan;
-        if (root == null) continue;
-        Color? found;
-        root.visitChildren((span) {
-          if (span is TextSpan && span.text == label) {
-            found = span.style?.color;
-            return false;
-          }
-          return true;
-        });
-        if (found != null) return found;
-      }
-      return null;
-    }
+    Color? outcomeColour(String label) =>
+        tester.widget<Text>(find.text(label)).style?.color;
 
     final reached = outcomeColour('reached');
     final endedEarly = outcomeColour('ended early');
     expect(reached, isNotNull);
     expect(endedEarly, isNotNull);
+    // Dark is the default, so brighter is lighter.
     expect(
-      endedEarly!.a,
-      greaterThan(reached!.a),
+      endedEarly!.computeLuminance(),
+      greaterThan(reached!.computeLuminance()),
       reason: 'the ride that failed must be the brighter of the two',
     );
   });

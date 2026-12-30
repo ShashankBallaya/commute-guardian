@@ -23,6 +23,18 @@ import 'support/fake_ride_service_client.dart';
 /// must never appear. The fix is normally already held, so a gate that pushed
 /// itself unconditionally would flash a progress screen on every journey.
 void main() {
+  // Reduced motion: the rider's dot breathes for as long as it is on screen, so
+  // pumpAndSettle would never find a quiet frame. The three second window keeps
+  // its length either way (AnimationBehavior.preserve).
+  setUp(() {
+    final dispatcher =
+        TestWidgetsFlutterBinding.ensureInitialized().platformDispatcher;
+    dispatcher.accessibilityFeaturesTestValue = const FakeAccessibilityFeatures(
+      disableAnimations: true,
+    );
+    addTearDown(dispatcher.clearAccessibilityFeaturesTestValue);
+  });
+
   late String stationsJson;
 
   setUpAll(() {
@@ -356,24 +368,28 @@ void main() {
       mediaVolume: 0,
     );
 
-    testWidgets('THE XIAOMI FIXTURE STOPS THE FLOW INSTEAD OF SAILING THROUGH', (
-      tester,
-    ) async {
-      await pumpReport(tester, muted);
+    testWidgets(
+      'THE XIAOMI FIXTURE STOPS THE FLOW INSTEAD OF SAILING THROUGH',
+      (tester) async {
+        await pumpReport(tester, muted);
 
-      expect(find.text('You will not hear the station names'), findsOneWidget);
-      // THE SECOND READER OF THE SAME EVIDENCE. `_settleIfClear` decides
-      // whether the rider is shown anything at all, and it is a separate
-      // condition from the rows. A warning drawn into a screen that settles
-      // past itself is a warning nobody sees, which is the shape the
-      // dead-reckoning seed had on 7 Sep.
-      expect(
-        find.byKey(const Key('starting_cancel')),
-        findsNothing,
-        reason: 'a live warning must not walk into the commit window',
-      );
-      expect(find.byKey(const Key('preflight_start')), findsOneWidget);
-    });
+        expect(
+          find.text('You will not hear the station names'),
+          findsOneWidget,
+        );
+        // THE SECOND READER OF THE SAME EVIDENCE. `_settleIfClear` decides
+        // whether the rider is shown anything at all, and it is a separate
+        // condition from the rows. A warning drawn into a screen that settles
+        // past itself is a warning nobody sees, which is the shape the
+        // dead-reckoning seed had on 7 Sep.
+        expect(
+          find.byKey(const Key('starting_cancel')),
+          findsNothing,
+          reason: 'a live warning must not walk into the commit window',
+        );
+        expect(find.byKey(const Key('preflight_start')), findsOneWidget);
+      },
+    );
 
     testWidgets('and it does NOT borrow the words of the alarm row', (
       tester,
@@ -423,51 +439,59 @@ void main() {
       );
     });
 
-    testWidgets('a slider turned up between the screen and the press clears it', (
-      tester,
-    ) async {
-      final client = FakeRideServiceClient()
-        ..alarmVolumeValue = 1
-        ..mediaVolumeValue = 0;
-      await pumpReport(tester, muted, client: client);
-      expect(find.text('You will not hear the station names'), findsOneWidget);
+    testWidgets(
+      'a slider turned up between the screen and the press clears it',
+      (tester) async {
+        final client = FakeRideServiceClient()
+          ..alarmVolumeValue = 1
+          ..mediaVolumeValue = 0;
+        await pumpReport(tester, muted, client: client);
+        expect(
+          find.text('You will not hear the station names'),
+          findsOneWidget,
+        );
 
-      client.mediaVolumeValue = 0.8;
-      await tester.tap(find.byKey(const Key('preflight_recheck')));
-      await tester.pump();
-      await tester.pump(PreflightScreen.recheckMinimum);
-      await tester.pumpAndSettle();
+        client.mediaVolumeValue = 0.8;
+        await tester.tap(find.byKey(const Key('preflight_recheck')));
+        await tester.pump();
+        await tester.pump(PreflightScreen.recheckMinimum);
+        await tester.pumpAndSettle();
 
-      expect(find.text('You will not hear the station names'), findsNothing);
-      expect(
-        find.text('No change yet'),
-        findsNothing,
-        reason: 'a row disappearing is its own feedback',
-      );
-    });
+        expect(find.text('You will not hear the station names'), findsNothing);
+        expect(
+          find.text('No change yet'),
+          findsNothing,
+          reason: 'a row disappearing is its own feedback',
+        );
+      },
+    );
 
-    testWidgets('and a slider still down says so rather than looking untouched', (
-      tester,
-    ) async {
-      final client = FakeRideServiceClient()
-        ..alarmVolumeValue = 1
-        ..mediaVolumeValue = 0;
-      await pumpReport(tester, muted, client: client);
+    testWidgets(
+      'and a slider still down says so rather than looking untouched',
+      (tester) async {
+        final client = FakeRideServiceClient()
+          ..alarmVolumeValue = 1
+          ..mediaVolumeValue = 0;
+        await pumpReport(tester, muted, client: client);
 
-      await tester.tap(find.byKey(const Key('preflight_recheck')));
-      await tester.pump();
-      await tester.pump(PreflightScreen.recheckMinimum);
-      await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('preflight_recheck')));
+        await tester.pump();
+        await tester.pump(PreflightScreen.recheckMinimum);
+        await tester.pumpAndSettle();
 
-      expect(find.text('No change yet'), findsOneWidget);
-      expect(find.text('You will not hear the station names'), findsOneWidget);
+        expect(find.text('No change yet'), findsOneWidget);
+        expect(
+          find.text('You will not hear the station names'),
+          findsOneWidget,
+        );
 
-      // "No change yet" hands itself back to the button after a beat, and that
-      // timer outlives the tree unless it is drained here.
-      await tester.pump(PreflightScreen.recheckSettle);
-      await tester.pumpAndSettle();
-      expect(find.text("I've fixed it, check again"), findsOneWidget);
-    });
+        // "No change yet" hands itself back to the button after a beat, and that
+        // timer outlives the tree unless it is drained here.
+        await tester.pump(PreflightScreen.recheckSettle);
+        await tester.pumpAndSettle();
+        expect(find.text("I've fixed it, check again"), findsOneWidget);
+      },
+    );
 
     test('the report itself refuses to call a muted phone clear', () {
       expect(muted.announcementsSilent, isTrue);

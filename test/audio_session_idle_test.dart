@@ -68,22 +68,19 @@ void main() {
       );
     });
 
-    test(
-      'A LIVE WAKE LADDER HOLDS IT EVEN WITH EVERY COUNTER AT ZERO. '
-      'Deactivating here is what silenced the looping alarm tone the moment '
-      "rung 1's speech finished, on the 15 Jul iPhone bench",
-      () {
-        expect(
-          audioSessionIsIdle(
-            pendingSpeaks: 0,
-            pendingClips: 0,
-            pendingPulses: 0,
-            wakeLadderLive: true,
-          ),
-          isFalse,
-        );
-      },
-    );
+    test('A LIVE WAKE LADDER HOLDS IT EVEN WITH EVERY COUNTER AT ZERO. '
+        'Deactivating here is what silenced the looping alarm tone the moment '
+        "rung 1's speech finished, on the 15 Jul iPhone bench", () {
+      expect(
+        audioSessionIsIdle(
+          pendingSpeaks: 0,
+          pendingClips: 0,
+          pendingPulses: 0,
+          wakeLadderLive: true,
+        ),
+        isFalse,
+      );
+    });
 
     test('a pulse that overlaps speech still holds it after the speech '
         'finishes', () {

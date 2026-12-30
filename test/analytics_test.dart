@@ -362,48 +362,52 @@ void main() {
       expect(props?['wake_answered'], isFalse);
     });
 
-    test('AND IT IS SENT WHERE THE OFFER IS ANSWERED, NOT WHERE IT IS FOUND', () {
-      // The counting bug this ordering prevents: an unanswered offer is
-      // re-detected at EVERY launch, so reporting at detection would count one
-      // dead ride once per app open. Resume and decline each happen once.
-      //
-      // Read from the source with comments stripped, because both call sites
-      // are one line in a file this test cannot otherwise reach.
-      final source = _stripComments(
-        File('lib/screens/ride_orchestration.dart').readAsStringSync(),
-      );
-
-      expect(
-        RegExp(r'_reportInterrupted\(\)').allMatches(source).length,
-        3,
-        reason:
-            'exactly two call sites plus the declaration: resume and decline',
-      );
-
-      final resume = source.indexOf('Future<bool> resumeInterrupted(');
-      final decline = source.indexOf('Future<void> declineInterrupted(');
-      expect(resume, greaterThan(-1));
-      expect(decline, greaterThan(-1));
-      // Each body carries the call. Bounded by the next method so a single
-      // call site cannot satisfy both.
-      for (final start in [resume, decline]) {
-        final body = source.substring(start, source.indexOf('\n  }', start));
-        expect(
-          body,
-          contains('_reportInterrupted()'),
-          reason: 'both ways of answering the offer must report the kill',
+    test(
+      'AND IT IS SENT WHERE THE OFFER IS ANSWERED, NOT WHERE IT IS FOUND',
+      () {
+        // The counting bug this ordering prevents: an unanswered offer is
+        // re-detected at EVERY launch, so reporting at detection would count one
+        // dead ride once per app open. Resume and decline each happen once.
+        //
+        // Read from the source with comments stripped, because both call sites
+        // are one line in a file this test cannot otherwise reach.
+        final source = _stripComments(
+          File('lib/screens/ride_orchestration.dart').readAsStringSync(),
         );
-      }
 
-      // And NOT from the detection path, which is a provider, not this file.
-      expect(
-        _stripComments(
-          File('lib/state/ride_providers.dart').readAsStringSync(),
-        ),
-        isNot(contains('trackRideInterrupted')),
-        reason: 'detection repeats at every launch; reporting there over-counts',
-      );
-    });
+        expect(
+          RegExp(r'_reportInterrupted\(\)').allMatches(source).length,
+          3,
+          reason:
+              'exactly two call sites plus the declaration: resume and decline',
+        );
+
+        final resume = source.indexOf('Future<bool> resumeInterrupted(');
+        final decline = source.indexOf('Future<void> declineInterrupted(');
+        expect(resume, greaterThan(-1));
+        expect(decline, greaterThan(-1));
+        // Each body carries the call. Bounded by the next method so a single
+        // call site cannot satisfy both.
+        for (final start in [resume, decline]) {
+          final body = source.substring(start, source.indexOf('\n  }', start));
+          expect(
+            body,
+            contains('_reportInterrupted()'),
+            reason: 'both ways of answering the offer must report the kill',
+          );
+        }
+
+        // And NOT from the detection path, which is a provider, not this file.
+        expect(
+          _stripComments(
+            File('lib/state/ride_providers.dart').readAsStringSync(),
+          ),
+          isNot(contains('trackRideInterrupted')),
+          reason:
+              'detection repeats at every launch; reporting there over-counts',
+        );
+      },
+    );
   });
 
   group('RIDE_ENDED HAS TO LEAVE THE PHONE BEFORE THE ISOLATE DIES', () {
@@ -464,26 +468,27 @@ void main() {
     test('and a timeout is REPORTED as one, not left to be inferred', () async {
       await queueHolding('aptabase_1_ride_ended');
 
-      final result = await Analytics.configured(
-        enabled: true,
-        client: _RecordingAptabase(),
-      ).awaitQueueDrain(
-        queued: Future<void>.value(),
-        limit: const Duration(milliseconds: 300),
-      );
+      final result =
+          await Analytics.configured(
+            enabled: true,
+            client: _RecordingAptabase(),
+          ).awaitQueueDrain(
+            queued: Future<void>.value(),
+            limit: const Duration(milliseconds: 300),
+          );
 
       expect(result.outcome, DrainOutcome.timedOut);
       expect(
         result.logLine,
         contains('NOT SENT'),
-        reason: 'the log line is the whole point: a silent give-up is what '
+        reason:
+            'the log line is the whole point: a silent give-up is what '
             'made 14 Sep guesswork',
       );
       expect(result.logLine, contains('next ride will send it'));
     });
 
-    test('AN OPT-OUT AND A KEYLESS BUILD ARE TOLD APART, 16 Sep 2026',
-        () async {
+    test('AN OPT-OUT AND A KEYLESS BUILD ARE TOLD APART, 16 Sep 2026', () async {
       // THIS TEST USED TO BE WRONG IN ITS OWN NAME, and the message it checked
       // is why nobody saw it. It read "a build with no key says so", and it
       // builds a CONFIGURED analytics with `enabled: false`, which is the
@@ -522,24 +527,26 @@ void main() {
       expect(keyless.logLine, contains('NO KEY COMPILED INTO THIS BUILD'));
     });
 
-    test('THE BUDGET COVERS A TICK PLUS A SEND, which three seconds did not',
-        () async {
-      // Nothing here triggers a send: the drain waits for the SDK's own timer,
-      // which is 2 s in the service isolate. So the budget must cover the wait
-      // for the next tick AND the network round trip after it. Three seconds
-      // left about one second for an HTTP request from a moving train, and on
-      // 14 Sep both iPhone teardowns landed within 110 ms of the ceiling.
-      expect(
-        Analytics.drainLimit,
-        greaterThan(Analytics.tickFor(AnalyticsIsolate.service) * 2),
-        reason: 'a budget that cannot outlast two ticks cannot see a send',
-      );
-      expect(
-        Analytics.drainLimit,
-        lessThanOrEqualTo(const Duration(seconds: 10)),
-        reason: 'and it still may not hold a dying isolate open indefinitely',
-      );
-    });
+    test(
+      'THE BUDGET COVERS A TICK PLUS A SEND, which three seconds did not',
+      () async {
+        // Nothing here triggers a send: the drain waits for the SDK's own timer,
+        // which is 2 s in the service isolate. So the budget must cover the wait
+        // for the next tick AND the network round trip after it. Three seconds
+        // left about one second for an HTTP request from a moving train, and on
+        // 14 Sep both iPhone teardowns landed within 110 ms of the ceiling.
+        expect(
+          Analytics.drainLimit,
+          greaterThan(Analytics.tickFor(AnalyticsIsolate.service) * 2),
+          reason: 'a budget that cannot outlast two ticks cannot see a send',
+        );
+        expect(
+          Analytics.drainLimit,
+          lessThanOrEqualTo(const Duration(seconds: 10)),
+          reason: 'and it still may not hold a dying isolate open indefinitely',
+        );
+      },
+    );
 
     test('the flush returns as soon as the queue is empty', () async {
       final queue = await queueHolding('aptabase_1_ride_ended');
@@ -566,23 +573,26 @@ void main() {
       );
     });
 
-    test('AND IT GIVES UP, because a dying isolate may not be held open', () async {
-      // The event stays on disk and the next ride sends it, which is the old
-      // behaviour. The worst case of this fix is the bug it replaces.
-      final queue = await queueHolding('aptabase_1_ride_ended');
-      const bound = Duration(milliseconds: 400);
+    test(
+      'AND IT GIVES UP, because a dying isolate may not be held open',
+      () async {
+        // The event stays on disk and the next ride sends it, which is the old
+        // behaviour. The worst case of this fix is the bug it replaces.
+        final queue = await queueHolding('aptabase_1_ride_ended');
+        const bound = Duration(milliseconds: 400);
 
-      final waited = Stopwatch()..start();
-      await Analytics.configured(
-        enabled: true,
-        client: _RecordingAptabase(),
-      ).awaitQueueDrain(queued: Future<void>.value(), limit: bound);
-      waited.stop();
+        final waited = Stopwatch()..start();
+        await Analytics.configured(
+          enabled: true,
+          client: _RecordingAptabase(),
+        ).awaitQueueDrain(queued: Future<void>.value(), limit: bound);
+        waited.stop();
 
-      expect(waited.elapsed, greaterThanOrEqualTo(bound));
-      expect(waited.elapsed, lessThan(const Duration(seconds: 3)));
-      expect((await queue.getItems(25)).length, 1);
-    });
+        expect(waited.elapsed, greaterThanOrEqualTo(bound));
+        expect(waited.elapsed, lessThan(const Duration(seconds: 3)));
+        expect((await queue.getItems(25)).length, 1);
+      },
+    );
 
     test('a rider who opted out is not waited on', () async {
       final queue = await queueHolding('aptabase_1_ride_ended');
@@ -618,8 +628,9 @@ void main() {
         reason: 'the tick must reach Aptabase.init, not just exist',
       );
       expect(
-        RegExp(r'Aptabase\.init\(\s*appKey,\s*const InitOptions\(\)')
-            .hasMatch(source),
+        RegExp(
+          r'Aptabase\.init\(\s*appKey,\s*const InitOptions\(\)',
+        ).hasMatch(source),
         isFalse,
         reason: 'the package default is the bug',
       );
@@ -635,7 +646,11 @@ void main() {
 
       final assigned = source.indexOf('pendingQueue = queue;');
       final handed = source.indexOf('Aptabase.init(');
-      expect(assigned, greaterThan(-1), reason: 'the drain has nothing to read');
+      expect(
+        assigned,
+        greaterThan(-1),
+        reason: 'the drain has nothing to read',
+      );
       expect(
         assigned,
         lessThan(handed),
@@ -677,7 +692,11 @@ void main() {
       final queued = source.indexOf('_analytics.trackRideEnded(');
       final flushed = source.indexOf('_analytics.awaitQueueDrain(');
       expect(queued, greaterThan(-1));
-      expect(flushed, greaterThan(-1), reason: 'the flush must be wired at all');
+      expect(
+        flushed,
+        greaterThan(-1),
+        reason: 'the flush must be wired at all',
+      );
       expect(
         flushed,
         greaterThan(queued),

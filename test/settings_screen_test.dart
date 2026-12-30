@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'package:commute_guardian/models/app_settings.dart';
 import 'package:commute_guardian/screens/settings_screen.dart';
+import 'package:commute_guardian/theme/palette.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -245,10 +246,7 @@ void main() {
       await pumpSettings(tester, rideLog: true);
       await scrollTo(tester, find.byKey(const Key('settings_send_ride_log')));
 
-      expect(
-        find.textContaining('the stations you passed'),
-        findsOneWidget,
-      );
+      expect(find.textContaining('the stations you passed'), findsOneWidget);
     });
 
     testWidgets('clears the 48 dp touch floor', (tester) async {
@@ -274,6 +272,43 @@ void main() {
     });
   });
 
+  testWidgets('every control clears the 48 dp touch floor', (tester) async {
+    // Measured, because padding around a line of text does not say how tall it
+    // is: the interval segments stood at 39 dp and Fix at 33 for months.
+    await pumpSettings(
+      tester,
+      readiness: [
+        ReadinessItem(
+          label: 'Battery use',
+          state: ReadinessState.needsAttention,
+          detail: 'Restricted.',
+          onFix: () {},
+        ),
+      ],
+    );
+    for (final key in const [
+      'settings_back',
+      'settings_fix_Battery use',
+      'settings_interval_0',
+      'settings_crowd_mode',
+    ]) {
+      final size = tester.getSize(find.byKey(Key(key)));
+      expect(size.height, greaterThanOrEqualTo(48.0), reason: '$key: $size');
+      expect(size.width, greaterThanOrEqualTo(48.0), reason: '$key: $size');
+    }
+  });
+
+  testWidgets('the whole switch row answers a tap, once', (tester) async {
+    final changes = await pumpSettings(tester);
+    await scrollTo(tester, find.text('Vibrate with the pulse'));
+    await tester.tap(find.text('Vibrate with the pulse'));
+    await tester.tap(find.byKey(const Key('settings_vibrate')));
+    await tester.pumpAndSettle();
+    // One report per tap. The switch sits INSIDE the row's own target, and two
+    // of them answering one tap would flip the setting and flip it back.
+    expect(changes, ['vibrate:false', 'vibrate:false']);
+  });
+
   testWidgets('NOTHING ON THIS SCREEN IS CRIMSON', (tester) async {
     // Crimson starts or ends a JOURNEY. No control here does either, so the
     // app's one accent simply must not appear.
@@ -294,7 +329,7 @@ void main() {
         .where((c) {
           final decoration = c.decoration;
           return decoration is BoxDecoration &&
-              decoration.color == const Color(0xFF55131D);
+              decoration.color == Palette.crimson;
         });
     expect(crimsonBoxes, isEmpty);
   });

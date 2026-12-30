@@ -1,123 +1,197 @@
 import 'package:flutter/material.dart';
 
-/// The locked design system (Figma reviews, 05-09 Jul 2026, palette revised
-/// 16 Jul 2026): dark navy ground, translucent navy glass surfaces, white text.
-/// The burgundy surfaces and cream text of the earlier reviews are retired.
-/// Crimson fill is reserved for the one action that starts or ends a journey;
-/// nothing else may use it. The green dot means live/tracking, amber means
-/// acquiring.
+/// Every colour the app draws with, in its dark and its light version.
 ///
-/// There is deliberately NO status red. "Location unavailable" uses a dim dot,
-/// because unavailable reads as inactive rather than as an error, and a second
-/// red would blur the rule that crimson means start or end a journey. Settled
-/// 28 Jul 2026, closing an item the design notes had left open since 16 Jul.
-abstract final class Palette {
+/// REPLACED THE NAVY AND GLASS SYSTEM ON 30 DEC 2026, after the owner approved
+/// the full redesign in sketches. Three rules came across unchanged and are
+/// still not up for debate:
+///
+///   1. CRIMSON MEANS END A RIDE and nothing else may use it.
+///   2. There is no status red. "Unavailable" is inactive, not an error.
+///   3. Ink is never pure black or pure white, so nothing glares.
+///
+/// Two rules are new. Colour now says WHICH LINE, so every accent on a ride
+/// comes from [line] and never from a fixed green. And there is no cream or
+/// beige anywhere: the neutrals are cool on purpose.
+///
+/// AN EXTENSION ON THE THEME, not a class of constants, because the rider can
+/// switch between dark and light on the screen in front of them. Read it with
+/// `context.palette`, which also rebuilds the widget when the switch is
+/// flipped.
+@immutable
+class Palette extends ThemeExtension<Palette> {
+  const Palette({
+    required this.brightness,
+    required this.ground,
+    required this.well,
+    required this.sheet,
+    required this.text,
+    required this.textSoft,
+    required this.textFaint,
+    required this.hairline,
+    required this.quietFill,
+    required this.central,
+    required this.western,
+    required this.harbour,
+    required this.transHarbour,
+    required this.crimsonSoft,
+    required this.onCrimsonSoft,
+  });
+
+  final Brightness brightness;
+
   /// The scaffold ground.
-  static const ground = Color(0xFF0F1722);
+  final Color ground;
 
-  /// A deeper ground, for wells recessed into [ground].
-  static const groundDeep = Color(0xFF0D141D);
+  /// A recess in [ground]: a switched-off switch, a segmented control's track.
+  final Color well;
 
-  /// The glass surface fill (172335 at 20%). Nearly invisible alone: over
-  /// [ground] it composites to within a few points of the ground itself, so it
-  /// only reads as a card alongside [hairline] and [shadow]. Prefer
-  /// [glassCard] over reaching for this directly.
-  static const surface = Color(0x33172335);
+  /// A surface that floats over other content and so must be opaque.
+  final Color sheet;
 
-  /// [surface] pre-composited over [ground], for surfaces that must stay opaque
-  /// because they float over arbitrary content (sheets, snackbars).
-  static const surfaceSolid = Color(0xFF111926);
+  /// Anything the rider acts on or must read.
+  final Color text;
 
-  /// The glass card fill, and the value the WIREFRAME FRAMES actually draw.
-  ///
-  /// The wireframe disagrees with itself, found 29 Jul 2026. Its token board
-  /// documents the glass as `#172335 @ 20%` (solid #111926) and its rendered
-  /// phone frames use `rgba(23,35,53,.35)`, which composites over [ground] to
-  /// #121B29. Every frame the owner has designed against is the lighter one, so
-  /// that is the one the app follows; the token board is the stale half.
-  ///
-  /// Opaque for the same reason [glassCard] stopped using [surface]: a
-  /// translucent fill lets the card's own drop shadow bleed through it.
-  static const surfaceGlass = Color(0xFF121B29);
+  /// Supporting words. 12:1 on the dark ground and 8:1 on the light one, far
+  /// over the 4.5 floor, because this app is read in sunlight.
+  final Color textSoft;
 
-  static const hairline = Color(0x14FEFEFE);
-  static const shadow = Color(0x33000000);
+  /// Marks that carry no words of their own, such as the arrow between two
+  /// stations. Never a sentence.
+  final Color textFaint;
 
-  static const text = Color(0xFFFEFEFE);
-  static const dotGreen = Color(0xFF3AB16C);
-  static const dotAmber = Color(0xFFD9A03D);
+  /// The one-pixel rule between rows.
+  final Color hairline;
 
-  /// dotGreen at 20%, the soft green wash: the selected segment of the Screen 4
-  /// wake toggle. Not the live-dot glow, which is locked at 40%.
-  static const greenSoft = Color(0x333AB16C);
+  /// The fill of an ordinary button that belongs to no line.
+  final Color quietFill;
+
+  final Color central;
+  final Color western;
+  final Color harbour;
+  final Color transHarbour;
+
+  /// End journey at rest: a pale red that FILLS with [crimson] while held.
+  final Color crimsonSoft;
+  final Color onCrimsonSoft;
 
   /// CRIMSON MEANS END A RIDE. Nothing else may use it.
   ///
-  /// NARROWED 11 Aug 2026 by the owner, from "start or end a journey". The old
-  /// rule gave one colour two opposite meanings, which is not a rule at all: a
-  /// rider learning that crimson is where the ride stops had to unlearn it on
-  /// Screen 1, where crimson started one. The pairing is now unambiguous.
-  ///
-  ///   crimson = END        white ([accent]) = START, and every step toward one
-  ///
-  /// Every use in the app obeys it: Screen 5's "End now", Screen 4's
-  /// hold-to-end, and the debug screen's End button. Screen 1's
-  /// "Start your first journey" was the single exception and became white the
-  /// same day (punchlist item 5).
-  ///
-  /// Figma gives the CTA as 83111A at 60% over [ground]. This is that composite,
-  /// kept opaque so the fill cannot shift when content scrolls beneath it.
-  static const crimson = Color(0xFF55131D);
+  /// The same in both versions, so the one dangerous colour never changes.
+  static const crimson = Color(0xFF7A1B2A);
+  static const onCrimson = Color(0xFFFFFFFF);
 
-  /// The white accent fill: THE PRIMARY ACTION OF A SCREEN.
-  ///
-  /// Not new, and named here because it was not named anywhere. Screen 3 has
-  /// drawn "Start the ride" as a white fill with [ground] text since it was
-  /// built (`_WideButton(filled: true)`), so the app already says "white means
-  /// the thing to press on this screen". Screen 1's New journey button did not
-  /// take part: it used [glassCard] at radius 18, which is the route cards' own
-  /// decoration, so the escape hatch read as a fourth shortcut (owner, 11 Aug
-  /// 2026: "it isn't distinguishable with the saved routes"). Dimming its label
-  /// made it quieter than the cards without making it DIFFERENT from them, and
-  /// loudness was never the axis that mattered.
-  ///
-  /// IT DOES NOT COMPETE WITH THE CRIMSON RULE, and since 11 Aug 2026 the two
-  /// divide the whole space cleanly: [crimson] means END A RIDE, white means
-  /// START and every step toward one. On Screen 1 that is the picker, which is
-  /// how a ride begins there.
-  ///
-  /// 0xFFFEFEFE, not pure white, because it is [text]: one white in the system,
-  /// used as ink and as the accent fill, so the two can never drift apart.
-  static const accent = text;
+  static const dark = Palette(
+    brightness: Brightness.dark,
+    ground: Color(0xFF0B0D10),
+    well: Color(0xFF1B1D21),
+    sheet: Color(0xFF16181C),
+    text: Color(0xFFF4F7FA),
+    textSoft: Color(0xFFC5CCD5),
+    textFaint: Color(0xFF87909B),
+    hairline: Color(0xFF2A3038),
+    quietFill: Color(0xFF24272C),
+    central: Color(0xFFFF9A3D),
+    western: Color(0xFF74B4F7),
+    harbour: Color(0xFF63CC8E),
+    transHarbour: Color(0xFFB79BF7),
+    crimsonSoft: Color(0xFF32161C),
+    onCrimsonSoft: Color(0xFFF4C3C9),
+  );
 
-  /// Text on [accent]. The ground rather than a true black: pure black on white
-  /// would out-contrast every other pairing in a dark system and read as a
-  /// foreign element.
-  static const onAccent = ground;
+  static const light = Palette(
+    brightness: Brightness.light,
+    ground: Color(0xFFF8F9FA),
+    well: Color(0xFFE4E6E9),
+    sheet: Color(0xFFFFFFFF),
+    text: Color(0xFF12151A),
+    textSoft: Color(0xFF454B54),
+    textFaint: Color(0xFF6B717A),
+    hairline: Color(0xFFD5D8DC),
+    quietFill: Color(0xFFE4E6E9),
+    central: Color(0xFFB34F0C),
+    western: Color(0xFF1D62A8),
+    harbour: Color(0xFF2B7A4B),
+    transHarbour: Color(0xFF6D4BA8),
+    crimsonSoft: Color(0xFFF3DFE2),
+    onCrimsonSoft: Color(0xFF7A1B2A),
+  );
 
-  static Color textDim(double opacity) => text.withValues(alpha: opacity);
+  bool get isDark => brightness == Brightness.dark;
 
-  /// Fill, hairline border and shadow together: a glass card that is right by
-  /// construction. No blur, it has nothing to bite on a flat ground (see the
-  /// glassmorphism note in the design system).
+  /// The colour of a line, from its id in `mumbai_suburban.json`.
   ///
-  /// THE FILL IS OPAQUE, and it has to be. Measured off the 3T on 29 Jul 2026:
-  /// with the translucent [surface] the card's own drop shadow showed THROUGH
-  /// its own fill, and the shadow darkened more than the fill lightened. Card
-  /// interiors came out at #0F1521 against a #0F1722 ground, so every glass
-  /// surface in the app was rendering DARKER than the background it was meant
-  /// to sit above. The lift was not weak, it was inverted.
-  ///
-  /// [surfaceSolid] is [surface] already composited over [ground], so this is
-  /// the colour the design always intended (#111926); making it opaque changes
-  /// nothing about the intent and only stops the shadow bleeding through. The
-  /// ground is flat, so there is never anything behind a card worth seeing.
-  static BoxDecoration glassCard({double radius = 20}) => BoxDecoration(
-    color: surfaceGlass,
+  /// The Uran trains are part of the Harbour line. The two Diva shuttles have
+  /// no colour of their own on any Mumbai map and are run by Central. Null, and
+  /// any id a future station file adds, falls back to Central, which is where
+  /// the app launches.
+  Color line(String? lineId) {
+    final id = lineId ?? '';
+    if (id.startsWith('western')) return western;
+    if (id.startsWith('trans_harbour')) return transHarbour;
+    if (id.startsWith('harbour') || id.startsWith('uran')) return harbour;
+    return central;
+  }
+
+  /// Ink on a solid fill of a line colour or of [text].
+  Color get onFill => isDark ? ground : const Color(0xFFFFFFFF);
+
+  /// The part of a line the rider has not travelled yet.
+  Color ahead(Color line) =>
+      Color.alphaBlend(line.withValues(alpha: isDark ? 0.55 : 0.8), ground);
+
+  /// The pale fill of an ordinary button in a line's colour.
+  Color tint(Color line) {
+    if (!isDark && line == central) return const Color(0xFFFFE0C4);
+    return Color.alphaBlend(
+      line.withValues(alpha: isDark ? 0.2 : 0.14),
+      ground,
+    );
+  }
+
+  /// Ink on [tint]. Darker than the line itself in light mode, where the line
+  /// colour on its own pale tint would fall under the reading floor.
+  Color onTint(Color line) =>
+      isDark ? line : Color.lerp(line, const Color(0xFF000000), 0.18)!;
+
+  /// A raised panel. Only the debug screen still draws boxes.
+  BoxDecoration card({double radius = 20}) => BoxDecoration(
+    color: sheet,
     borderRadius: BorderRadius.circular(radius),
     border: Border.all(color: hairline),
-    boxShadow: const [
-      BoxShadow(color: shadow, blurRadius: 24, offset: Offset(0, 8)),
-    ],
   );
+
+  @override
+  Palette copyWith() => this;
+
+  @override
+  Palette lerp(covariant Palette? other, double t) {
+    if (other == null) return this;
+    Color mix(Color a, Color b) => Color.lerp(a, b, t)!;
+    return Palette(
+      brightness: t < 0.5 ? brightness : other.brightness,
+      ground: mix(ground, other.ground),
+      well: mix(well, other.well),
+      sheet: mix(sheet, other.sheet),
+      text: mix(text, other.text),
+      textSoft: mix(textSoft, other.textSoft),
+      textFaint: mix(textFaint, other.textFaint),
+      hairline: mix(hairline, other.hairline),
+      quietFill: mix(quietFill, other.quietFill),
+      central: mix(central, other.central),
+      western: mix(western, other.western),
+      harbour: mix(harbour, other.harbour),
+      transHarbour: mix(transHarbour, other.transHarbour),
+      crimsonSoft: mix(crimsonSoft, other.crimsonSoft),
+      onCrimsonSoft: mix(onCrimsonSoft, other.onCrimsonSoft),
+    );
+  }
+}
+
+extension PaletteOf on BuildContext {
+  /// The colours of the version the rider has chosen.
+  ///
+  /// Falls back to dark rather than throwing, so a screen pumped on its own in
+  /// a test, or drawn before the theme exists, still draws.
+  Palette get palette => Theme.of(this).extension<Palette>() ?? Palette.dark;
 }

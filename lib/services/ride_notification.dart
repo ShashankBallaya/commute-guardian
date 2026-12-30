@@ -1,5 +1,6 @@
 import '../models/app_settings.dart';
 import '../models/station.dart';
+import 'arrival_estimate.dart';
 
 /// The second line of the ongoing Travel Mode notification, rebuilt every time
 /// the ride's position changes.
@@ -17,16 +18,15 @@ import '../models/station.dart';
 /// `IOSNotificationOptions.showNotification`), so this one line is also the
 /// iPhone lock screen.
 ///
-/// THERE IS NO ETA IN IT, and that is a decision, not an omission. A live
-/// on-device estimate was decided on 12 Jul 2026 and scoped to Phase 3 on
-/// 29 Jul rather than shipped as a fabricated time: a wrong arrival time is
-/// worse than no arrival time in a product whose entire promise is about when
-/// to wake somebody. See `TravelModeScreen.etaLine`, the seam it will land on.
-String rideProgressLine({
+/// THE ESTIMATE JOINS IT ONLY WHEN THERE IS ONE, near the rider's stop on a
+/// moving train. See `arrival_estimate.dart`. It is a range, it decides
+/// nothing, and the alarm never reads it.
+({String title, String text}) rideNotification({
   required List<Station> chain,
   required int reachedIndex,
   required bool atStation,
   required AppLanguage language,
+  ArrivalRange? arrival,
 }) {
   // NOTHING HERE MAY THROW. The only caller runs in the foreground service
   // isolate, which has no screen, so an exception is SILENT: the ride stops
@@ -34,7 +34,7 @@ String rideProgressLine({
   // is bounded rather than trusted, including the empty chain that cannot
   // happen and the index one past the end that can, because the arrival fires
   // before teardown finishes.
-  if (chain.isEmpty) return '';
+  if (chain.isEmpty) return (title: '', text: '');
   // CLAMPED AT THE ORIGIN, NOT AT -1, and that decides what the count means.
   // reachedIndex is -1 until the origin's own fence is crossed, and a rider
   // standing on the Kalyan platform is not going to ride TO Kalyan. Counting
@@ -43,20 +43,43 @@ String rideProgressLine({
   final reached = reachedIndex.clamp(0, chain.length - 1);
   final remaining = chain.length - 1 - reached;
 
+  String name(int i) => chain[i].nameIn(language);
+
   // Arrived. There is nothing left to count and the ride is about to end.
-  if (remaining <= 0) return 'At ${chain[reached].nameIn(language)}';
+  if (remaining <= 0) {
+    return (title: 'Travel Mode', text: 'At ${name(reached)}');
+  }
 
   // THE LAST LEG NAMES THE ARRIVAL RATHER THAN COUNTING IT. "1 stops to go"
   // is the tell of a counter nobody read on a phone, and the rider on that leg
   // does not want a number anyway: they want to know the next doors that open
   // are theirs.
-  final tail = remaining <= 1 ? 'your stop' : '$remaining stops to go';
+  final title = remaining == 1 ? 'Your stop is next' : '$remaining stops to go';
 
   // AT a station names the platform the rider can see out of the window, which
   // is the one thing they can check the app against. Between stations there is
   // nothing to check, so it names what is coming instead.
-  if (atStation) {
-    return 'At ${chain[reached].nameIn(language)}, $tail';
+  final where = atStation
+      ? 'At ${name(reached)}'
+      : 'Next: ${name(reached + 1)}';
+  if (arrival == null) return (title: title, text: where);
+  return (
+    title: title,
+    text: '$where. ${name(chain.length - 1)} in ${arrivalWords(arrival)}',
+  );
+}
+
+/// What the same notification says while the alarm rings. The station is the
+/// one to get off at, which on a ride with a change is not the last one.
+({String title, String text}) wakeNotification(
+  List<Station> chain,
+  String? stationId,
+  AppLanguage language,
+) {
+  for (final station in chain) {
+    if (station.id == stationId) {
+      return (title: 'Wake up', text: '${station.nameIn(language)} is next');
+    }
   }
-  return 'Next: ${chain[reached + 1].nameIn(language)}, $tail';
+  return (title: 'Wake up', text: 'Your stop is next');
 }

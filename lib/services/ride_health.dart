@@ -151,6 +151,7 @@ class RideHealth {
   static const stallMinSegments = 2;
 
   DateTime? _lastUsableFix;
+  DateTime? _firstTick;
   DateTime? _lastCrossing;
   int _gpsWarnings = 0;
   bool _gpsLost = false;
@@ -266,10 +267,7 @@ class RideHealth {
     _lastCrossing ??= now;
     _gpsLost = false;
     if (lat == null || lng == null) return const [];
-    return [
-      ..._wrongWayActions(lat, lng),
-      ..._offRouteActions(now, lat, lng),
-    ];
+    return [..._wrongWayActions(lat, lng), ..._offRouteActions(now, lat, lng)];
   }
 
   /// WRONG_DIRECTION, decided by PROXIMITY ALONE.
@@ -334,7 +332,11 @@ class RideHealth {
   /// iOS relaunch lifeline and measure to the nearest SEGMENT between
   /// consecutive stations, so a train halfway between Vangani and Shelu is on
   /// its line rather than 1.6 km from the nearest station.
-  List<RideHealthAction> _offRouteActions(DateTime now, double lat, double lng) {
+  List<RideHealthAction> _offRouteActions(
+    DateTime now,
+    double lat,
+    double lng,
+  ) {
     if (_offRouteSaid) return const [];
     final destination = destinationName;
     if (destination == null) return const [];
@@ -432,8 +434,10 @@ class RideHealth {
   }
 
   List<RideHealthAction> _gpsActions(DateTime now) {
-    final last = _lastUsableFix;
-    if (last == null) return const [];
+    // FROM THE FIRST TICK WHEN THERE HAS BEEN NO FIX AT ALL. A ride that starts
+    // with location switched off used to have nothing to measure from, so the
+    // one rider whose alarm could not work was the one never told.
+    final last = _lastUsableFix ?? (_firstTick ??= now);
     if (now.difference(last) < gpsGap) return const [];
     if (_gpsLost) return const [];
     _gpsLost = true;

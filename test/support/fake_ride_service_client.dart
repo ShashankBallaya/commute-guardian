@@ -124,9 +124,15 @@ class FakeRideServiceClient implements RideServiceClient {
   /// nothing was raised (already loud enough, not iOS, or refused).
   double? raisedFrom;
 
+  /// Holds [raiseAlarmVolume] open, the way a phone takes up to two seconds
+  /// to answer. Null answers at once.
+  Completer<void>? raiseGate;
+
   @override
   Future<double?> raiseAlarmVolume({double floor = 0.7}) async {
     commands.add('raiseAlarmVolume:$floor');
+    final gate = raiseGate;
+    if (gate != null) await gate.future;
     return raisedFrom;
   }
 

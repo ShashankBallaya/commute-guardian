@@ -412,6 +412,10 @@ class WakeEscalation {
   /// states that contract in words rather than printing "of 3".
   bool get isClimbing => _rung < rungVolumes.length;
 
+  /// The station the ladder is ringing for: the rider's stop, or the station
+  /// they change trains at. Null when there is nothing left to wake for.
+  String? get targetStationId => _hasTarget ? _targets[_cursor] : null;
+
   bool get _hasTarget => _cursor < _targets.length;
   int get _targetIndex => chain.indexWhere((s) => s.id == _targets[_cursor]);
   Station get _target => chain[_targetIndex];
@@ -674,7 +678,8 @@ class WakeEscalation {
       // cursor past every remaining change from anywhere on the route, so an
       // ETA it should never have trusted costs the rider every ladder they had
       // left, not just this one.
-      final stopClaim = toDestination <= maxEtaTrustM &&
+      final stopClaim =
+          toDestination <= maxEtaTrustM &&
           toDestination / speedMps <= leadTimeS &&
           toDestination < toTargetM;
       _stopClaim.record(holds: stopClaim, now: now);
@@ -728,10 +733,11 @@ class WakeEscalation {
         language: language,
       );
 
-  String _checkInScreenText() => (_targetIsDestination
-          ? WakeLine.checkInScreen
-          : WakeLine.checkInChangeScreen)
-      .render(_target.nameIn(language), language: language);
+  String _checkInScreenText() =>
+      (_targetIsDestination
+              ? WakeLine.checkInScreen
+              : WakeLine.checkInChangeScreen)
+          .render(_target.nameIn(language), language: language);
 
   // The doubled "Wake up!" is owner-approved aggressive copy. It lives in
   // announcement_templates.dart with the station lines, because the same
@@ -801,11 +807,26 @@ class WakeEscalation {
     required bool inCall,
     required DateTime now,
     bool catchUp = true,
+    bool byRider = false,
   }) {
     if (inCall) {
-      if (_inCall) return const [];
+      if (_inCall) {
+        // The same silence, held by somebody else now: the rider switched the
+        // alarm off during a call, or back on during one.
+        _suspendedAt = byRider ? null : now;
+        _nextBuzzAt = !byRider && _suspendedLadder
+            ? now.add(rungInterval)
+            : null;
+        // Back on is a decision about what is AHEAD, like every other re-arm.
+        if (!byRider) _passedDuringCall.clear();
+        return const [];
+      }
       _inCall = true;
-      _suspendedAt = now;
+      // NULL WHEN THE RIDER DID IT, and that is what stops [onTick] from
+      // resuming by the clock. Until 29 Dec 2026 a rider who switched the
+      // alarm off had it back three minutes later, opening with "While you
+      // were on your call".
+      _suspendedAt = byRider ? null : now;
       _suspendedLadder = _ladderLive;
       _passedDuringCall.clear();
       final toneWasPlaying = _ladderLive && _rung >= 1;
@@ -827,10 +848,14 @@ class WakeEscalation {
       // channel on both platforms. Gated on the ladder having been LIVE, never
       // on the call: a rider phoning a friend mid-journey with no alarm running
       // must feel nothing.
-      _nextBuzzAt = wasLive ? now.add(rungInterval) : null;
+      //
+      // AND NEVER FOR THE RIDER'S OWN SWITCH. Off means off, and a phone that
+      // goes on buzzing after it says the opposite.
+      final buzzes = wasLive && !byRider;
+      _nextBuzzAt = buzzes ? now.add(rungInterval) : null;
       return [
         if (toneWasPlaying) const StopTone(),
-        if (wasLive) const Vibrate(),
+        if (buzzes) const Vibrate(),
       ];
     }
     if (!_inCall) return const [];
@@ -844,6 +869,16 @@ class WakeEscalation {
     // the spoken catch-up disappear together, which is correct. A rider
     // re-arming gets the ordinary ladder for the stops still ahead.
     if (!catchUp) _passedDuringCall.clear();
+
+    // EVERY ALARM OF THIS RIDE IS ALREADY ANSWERED, so there is nothing to
+    // catch up on. Everything below reads the target under the cursor, and
+    // with none left that threw a RangeError inside the service (29 Dec 2026):
+    // answer the last alarm, take a call, hang up.
+    if (!_hasTarget) {
+      _suspendedLadder = false;
+      _passedDuringCall.clear();
+      return const [];
+    }
 
     final targetIndex = _targetIndex;
 

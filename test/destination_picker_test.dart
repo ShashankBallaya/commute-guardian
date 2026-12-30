@@ -264,6 +264,12 @@ void main() {
     expect(find.text('Central line'), findsOneWidget);
     // And the merge is real: Kasara and Karjat are on branches Shahad's trunk
     // card would not carry, so their presence proves the union happened.
+    // Scrolled to, because only the rows on screen are built.
+    await tester.scrollUntilVisible(
+      find.text('Kasara'),
+      400,
+      scrollable: find.byType(Scrollable).last,
+    );
     expect(find.text('Kasara'), findsOneWidget);
   });
 
@@ -272,5 +278,29 @@ void main() {
   ) async {
     await pumpPicker(tester);
     expect(find.text('All stations'), findsOneWidget);
+
+    // REACHABLE, not merely announced. The last name in the alphabet is the
+    // one a list that stopped early would lose.
+    await tester.scrollUntilVisible(
+      find.text('Vithalwadi'),
+      400,
+      scrollable: find.byType(Scrollable).last,
+    );
+    expect(find.text('Vithalwadi'), findsOneWidget);
+  });
+
+  testWidgets('only the rows on screen are built', (tester) async {
+    // With no origin the card holds the whole network. Building all of it in
+    // the frame that also pushes the page is what this guards against.
+    await pumpPicker(tester);
+    final built = find
+        .byWidgetPredicate(
+          (w) => w.key.toString().contains('station_row_'),
+          skipOffstage: false,
+        )
+        .evaluate()
+        .length;
+    expect(built, greaterThan(3));
+    expect(built, lessThan(50));
   });
 }

@@ -143,9 +143,9 @@ void main() {
     // refuses (the safe half of the failure) and a stamp that still misses.
     final root = _tempRoot();
     final bundle = _bundle(manifest);
-    final broken = _FakeBundle({
-      ...bundle.files,
-    }..remove('assets/clips/en-IN/airoli__destination.m4a'));
+    final broken = _FakeBundle(
+      {...bundle.files}..remove('assets/clips/en-IN/airoli__destination.m4a'),
+    );
 
     final lines = await BundledClips.install(bundle: broken, into: root);
     expect(lines.single, contains('failed'));

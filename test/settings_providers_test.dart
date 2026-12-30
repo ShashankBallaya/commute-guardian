@@ -63,22 +63,25 @@ void main() {
     expect(restored.pulseIntervalSeconds, 45);
   });
 
-  test('the language survives, because a wrong voice is a silent alarm', () async {
-    // Weak while only one language is selectable, and kept anyway: it is the
-    // round trip that has to keep working when the second pack ships, and a
-    // test deleted for being easy is a test nobody writes again.
-    final (first, db) = makeContainer();
-    await first.read(appSettingsProvider.future);
-    await first
-        .read(appSettingsProvider.notifier)
-        .setLanguage(AppLanguage.selectable.last);
+  test(
+    'the language survives, because a wrong voice is a silent alarm',
+    () async {
+      // Weak while only one language is selectable, and kept anyway: it is the
+      // round trip that has to keep working when the second pack ships, and a
+      // test deleted for being easy is a test nobody writes again.
+      final (first, db) = makeContainer();
+      await first.read(appSettingsProvider.future);
+      await first
+          .read(appSettingsProvider.notifier)
+          .setLanguage(AppLanguage.selectable.last);
 
-    final (second, _) = makeContainer(db);
-    expect(
-      (await second.read(appSettingsProvider.future)).language,
-      AppLanguage.selectable.last,
-    );
-  });
+      final (second, _) = makeContainer(db);
+      expect(
+        (await second.read(appSettingsProvider.future)).language,
+        AppLanguage.selectable.last,
+      );
+    },
+  );
 
   test('A LOCKED LANGUAGE IS COERCED, NOT JUST HIDDEN', () async {
     // The upgrade case, and it is a real phone: this project's own iPhone and

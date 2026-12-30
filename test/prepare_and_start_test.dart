@@ -66,7 +66,11 @@ void main() {
       contains('Dombivli'),
       reason: 'the commit window spoke the route before the ride began',
     );
-    expect(find.text('End journey'), findsOneWidget, reason: 'on Screen 4');
+    expect(
+      find.byKey(const Key('end_journey')),
+      findsOneWidget,
+      reason: 'on Screen 4',
+    );
   });
 
   testWidgets('THE CORRIDOR SHE PICKS IS THE ONE THE SERVICE IS HANDED', (
@@ -101,6 +105,23 @@ void main() {
   });
 
   group('a probe that fails must not eat the tap', () {
+    testWidgets('ANYTHING ELSE THAT THROWS IS SAID, never swallowed', (
+      tester,
+    ) async {
+      final harness = await _Harness.pump(tester, audioBroken: true);
+      await harness.standAt(repo, 'kalyan');
+
+      harness.tapDestination('dombivli');
+      await harness.runUntil(
+        () => find.text(rideDidNotStartMessage).evaluate().isNotEmpty,
+      );
+
+      expect(
+        harness.service.commands.where((c) => c.startsWith('startRide:')),
+        isEmpty,
+      );
+    });
+
     testWidgets('A PERMISSION READ THAT THROWS still reaches a ride', (
       tester,
     ) async {
@@ -317,7 +338,6 @@ void main() {
       expect(harness.wakeEnabled, isTrue);
     });
   });
-
 }
 
 class _Harness {
@@ -336,6 +356,7 @@ class _Harness {
     FakeRideServiceClient? service,
     bool permissionRequestsThrow = false,
     bool settingsBroken = false,
+    bool audioBroken = false,
   }) async {
     service ??= FakeRideServiceClient();
     final announcer = _RecordingAnnouncer();
@@ -364,9 +385,14 @@ class _Harness {
           permissionsGatewayProvider.overrideWithValue(
             permissions ?? FakePermissions(alwaysGranted: true),
           ),
-          audioOutputGatewayProvider.overrideWithValue(
-            audio ?? _ConnectedAudio(),
-          ),
+          if (audioBroken)
+            audioOutputGatewayProvider.overrideWith(
+              (ref) => throw StateError('no audio plugin'),
+            )
+          else
+            audioOutputGatewayProvider.overrideWithValue(
+              audio ?? _ConnectedAudio(),
+            ),
           commitAnnouncerProvider.overrideWithValue(announcer),
           if (settingsBroken)
             appSettingsProvider.overrideWith(_BrokenSettings.new),

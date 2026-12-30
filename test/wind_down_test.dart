@@ -1082,7 +1082,8 @@ void main() {
     expect(
       anchored,
       isEmpty,
-      reason: 'a 0.0 reading with a braking train behind it is not an alight; '
+      reason:
+          'a 0.0 reading with a braking train behind it is not an alight; '
           'anchoring here charged the remaining braking distance to the '
           "rider's walk and disarmed auto-off 31 s later",
     );
@@ -1098,29 +1099,31 @@ void main() {
     );
   });
 
-  test('a sparse stream with no lookback still anchors (the 3T after arrival)',
-      () {
-    final windDown = _newWindDown();
-    windDown.onStationEvent(_dighaArrival(), _t0);
+  test(
+    'a sparse stream with no lookback still anchors (the 3T after arrival)',
+    () {
+      final windDown = _newWindDown();
+      windDown.onStationEvent(_dighaArrival(), _t0);
 
-    // The 3T routinely goes 7 to 30 s between fixes once the ride is over, so
-    // there is no sample inside the lookback window to judge against. Refusing
-    // to anchor there would break the platform exit on the quieter platform in
-    // order to fix a fault only a dense stream can produce. No evidence means
-    // yes, and this test is what holds that decision in place.
-    final actions = windDown.onFix(
-      lat: _digha.lat,
-      lng: _digha.lng,
-      accuracyM: 88,
-      speedMps: 0.0,
-      now: _t0.add(const Duration(seconds: 40)),
-    );
+      // The 3T routinely goes 7 to 30 s between fixes once the ride is over, so
+      // there is no sample inside the lookback window to judge against. Refusing
+      // to anchor there would break the platform exit on the quieter platform in
+      // order to fix a fault only a dense stream can produce. No evidence means
+      // yes, and this test is what holds that decision in place.
+      final actions = windDown.onFix(
+        lat: _digha.lat,
+        lng: _digha.lng,
+        accuracyM: 88,
+        speedMps: 0.0,
+        now: _t0.add(const Duration(seconds: 40)),
+      );
 
-    expect(
-      actions.whereType<WindDownNote>().map((n) => n.reason),
-      contains(startsWith('alight anchor set')),
-    );
-  });
+      expect(
+        actions.whereType<WindDownNote>().map((n) => n.reason),
+        contains(startsWith('alight anchor set')),
+      );
+    },
+  );
 
   test('a recession under the vehicle floor never disarms, however fast it '
       'reads (the three 9 Aug iPhone legs)', () {
@@ -1145,7 +1148,8 @@ void main() {
     expect(
       last.whereType<WindDownNote>().map((n) => n.reason),
       isNot(contains(startsWith('disarmed: receded'))),
-      reason: 'the one true carried-past ride in the archive covered 1058 m; '
+      reason:
+          'the one true carried-past ride in the archive covered 1058 m; '
           'these three covered 153 to 220 m and were all wrong',
     );
 
@@ -1159,7 +1163,8 @@ void main() {
     expect(
       left.whereType<WindDownNote>().map((n) => n.reason),
       contains(startsWith('disarmed: receded')),
-      reason: 'a train that really leaves must still disarm, or the floor has '
+      reason:
+          'a train that really leaves must still disarm, or the floor has '
           'traded one fault for a worse one',
     );
   });

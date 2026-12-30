@@ -52,7 +52,8 @@ void main() {
     // all no "auto end" promise with a number attached to it.
     await pumpArrival(tester);
 
-    expect(find.text("You've arrived at Kalyan"), findsOneWidget);
+    expect(find.text("You've arrived at"), findsOneWidget);
+    expect(find.text('Kalyan'), findsOneWidget);
     expect(find.text('auto end'), findsNothing);
     expect(
       find.text('Travel Mode stays on until you leave the station.'),

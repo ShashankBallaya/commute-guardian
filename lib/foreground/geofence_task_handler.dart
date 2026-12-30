@@ -7,6 +7,7 @@ import '../services/analytics.dart';
 import '../services/crash_reporting.dart';
 import '../services/geofence_chain_service.dart';
 import '../services/relaunch_lifeline.dart';
+import '../services/arrival_estimate.dart';
 import '../services/ride_notification.dart';
 
 /// Entry point the foreground service isolate calls to install the handler.
@@ -303,6 +304,9 @@ const windDownLiveKey = 'wind_down_live';
 /// glow steps with the sound, so a UI born mid-alarm has to know how loud the
 /// alarm already is rather than restart its visual at rung one.
 const wakeRungKey = 'wake_rung';
+
+/// The station a live ladder is ringing for.
+const wakeStationKey = 'wake_station';
 const wakeClimbingKey = 'wake_climbing';
 
 /// The live countdown's deadline (epoch millis, 0 for none) and the window it
@@ -380,17 +384,74 @@ class GeofenceTaskHandler extends TaskHandler {
   /// the buttons, and [_updateNotificationButtons] keeps the text, so the two
   /// callers are independent by the plugin's own construction rather than by
   /// our timing.
-  void _updateNotificationText(int reachedIndex, bool atStation) {
+  void _updateNotificationText() {
     final chain = _chain;
     if (chain == null) return;
-    final line = rideProgressLine(
-      chain: chain.chain,
-      reachedIndex: reachedIndex,
-      atStation: atStation,
-      language: chain.language,
+    final words = _wakeLadderLive
+        ? wakeNotification(chain.chain, _wakeStationId, chain.language)
+        : rideNotification(
+            chain: chain.chain,
+            reachedIndex: _reachedIndex,
+            atStation: _atStation,
+            language: chain.language,
+            arrival: _arrival,
+          );
+    if (words.text.isEmpty || words == _shownWords) return;
+    _shownWords = words;
+    FlutterForegroundTask.updateService(
+      notificationTitle: words.title,
+      notificationText: words.text,
     );
-    if (line.isEmpty) return;
-    FlutterForegroundTask.updateService(notificationText: line);
+  }
+
+  int _reachedIndex = -1;
+  bool _atStation = false;
+  String? _wakeStationId;
+  ({String title, String text})? _shownWords;
+
+  Map<String, double>? _legMinutes;
+  ArrivalEstimate? _estimate;
+  ArrivalRange? _arrival;
+  Timer? _arrivalStale;
+
+  /// Works the arrival estimate out from this fix and shows it if it changed.
+  /// Reads the ride and never touches it.
+  void _estimateArrival(double lat, double lng, double accuracyM) {
+    final chain = _chain;
+    final legMinutes = _legMinutes;
+    if (chain == null || legMinutes == null || chain.chain.isEmpty) return;
+    final estimate = _estimate ??= ArrivalEstimate(
+      chain: chain.chain,
+      legMinutes: legMinutes,
+      changes: chain.changeStationIds,
+    );
+    _showArrival(
+      estimate.onFix(
+        lat: lat,
+        lng: lng,
+        accuracyM: accuracyM,
+        at: DateTime.now(),
+        reachedIndex: _reachedIndex,
+        atStation: _atStation,
+      ),
+    );
+    // With no fixes the train's place is not known, so the number goes too.
+    _arrivalStale?.cancel();
+    _arrivalStale = Timer(
+      const Duration(seconds: 90),
+      () => _showArrival(null),
+    );
+  }
+
+  void _showArrival(ArrivalRange? range) {
+    if (range == _arrival) return;
+    _arrival = range;
+    FlutterForegroundTask.sendDataToMain({
+      'arrival': [
+        if (range != null) ...[range.from, range.to],
+      ],
+    });
+    _updateNotificationText();
   }
 
   @override
@@ -440,6 +501,13 @@ class GeofenceTaskHandler extends TaskHandler {
       Analytics.init(enabled: shareUsage, isolate: AnalyticsIsolate.service),
     );
 
+    // Not awaited: a ride never waits for a number it does not depend on.
+    unawaited(
+      ArrivalEstimate.loadLegMinutes()
+          .then((minutes) => _legMinutes = minutes)
+          .catchError((Object _) => const <String, double>{}),
+    );
+
     _chain = GeofenceChainService(
       onLog: _sendLog,
       sarvamGreeting: sarvamGreeting,
@@ -470,15 +538,24 @@ class GeofenceTaskHandler extends TaskHandler {
           value: reachedIndex,
         );
         FlutterForegroundTask.saveData(key: atStationKey, value: atStation);
-        _updateNotificationText(reachedIndex, atStation);
+        _reachedIndex = reachedIndex;
+        _atStation = atStation;
+        _updateNotificationText();
       },
-      onWakeLadderLive: (live, rung, climbing) {
+      onWakeLadderLive: (live, rung, climbing, stationId) {
         _wakeLadderLive = live;
+        _wakeStationId = stationId;
         FlutterForegroundTask.sendDataToMain({
           'wakeLadderLive': live,
           'wakeRung': rung,
           'wakeClimbing': climbing,
+          'wakeStationId': stationId,
         });
+        // Saved BEFORE liveness, so a UI that reads the store never sees a live
+        // ladder beside the last ladder's station.
+        if (stationId != null) {
+          FlutterForegroundTask.saveData(key: wakeStationKey, value: stationId);
+        }
         FlutterForegroundTask.saveData(key: wakeLadderLiveKey, value: live);
         // Saved as well as sent, for the same reason liveness is: a UI born
         // mid-alarm (the 30 Jul swipe case) has to show the right glow, not
@@ -486,6 +563,7 @@ class GeofenceTaskHandler extends TaskHandler {
         FlutterForegroundTask.saveData(key: wakeRungKey, value: rung);
         FlutterForegroundTask.saveData(key: wakeClimbingKey, value: climbing);
         _updateNotificationButtons();
+        _updateNotificationText();
       },
       onIosVibrate: () =>
           FlutterForegroundTask.sendDataToMain({'vibrate': true}),
@@ -507,6 +585,11 @@ class GeofenceTaskHandler extends TaskHandler {
           // here until 18 Aug 2026.
           'fixSpeedMs': location.speed,
         });
+        _estimateArrival(
+          location.latitude,
+          location.longitude,
+          location.accuracy,
+        );
       },
       onWindDownLive: (live, endsAt, window) {
         _windDownLive = live;
@@ -556,50 +639,60 @@ class GeofenceTaskHandler extends TaskHandler {
       await FlutterForegroundTask.getData<String>(key: routeChainKey),
     );
 
-    await _chain!.start(
-      originId: originId,
-      destinationId: destinationId,
-      routeChainIds: routeChainIds,
-      rideStartedAt: startedAtMs == null || startedAtMs <= 0
-          ? null
-          : DateTime.fromMillisecondsSinceEpoch(startedAtMs),
-      pulseIntervalS:
-          await FlutterForegroundTask.getData<int>(key: pulseIntervalKey) ?? 0,
-      pulseVibrate:
-          await FlutterForegroundTask.getData<bool>(key: pulseVibrateKey) ??
-          true,
-      // fromTag falls back to English for a missing key and for a tag this
-      // build does not know, so a store written by an older or newer version
-      // can only ever cost the rider their language choice, never the ride.
-      language: AppLanguage.fromTag(
-        await FlutterForegroundTask.getData<String>(key: languageKey),
-      ),
-      // Defaults TRUE for a missing key, which is the safe side: an older store,
-      // or a service the OS recreated mid-ride, costs the rider extra
-      // announcements and never their stop.
-      announceEveryStation:
-          await FlutterForegroundTask.getData<bool>(
-            key: announceEveryStationServiceKey,
-          ) ??
-          true,
-      alarmVolume: await FlutterForegroundTask.getData<double>(
-        key: alarmVolumeKey,
-      ),
-      mediaVolume: await FlutterForegroundTask.getData<double>(
-        key: mediaVolumeKey,
-      ),
-      // NULL, not false, for a missing key. False would assert the rider was on
-      // their speaker, which is a claim, and an older store has no opinion.
-      earphonesAtStart: await FlutterForegroundTask.getData<bool>(
-        key: earphonesAtStartKey,
-      ),
-      // Defaults FALSE for a missing key, which is the safe side here too: an
-      // older store costs the rider a repeated pair of station names, never a
-      // route confirmation they never got. See [routeSpokenKey].
-      routeAlreadySpoken:
-          await FlutterForegroundTask.getData<bool>(key: routeSpokenKey) ??
-          false,
-    );
+    // NO SILENT HALF-RIDE. A start that threw before the location stream was
+    // open left "Travel Mode active" on the phone with nothing watching the
+    // line. Ending it out loud is the honest answer; one that threw later is
+    // reported and rides on.
+    try {
+      await _chain!.start(
+        originId: originId,
+        destinationId: destinationId,
+        routeChainIds: routeChainIds,
+        rideStartedAt: startedAtMs == null || startedAtMs <= 0
+            ? null
+            : DateTime.fromMillisecondsSinceEpoch(startedAtMs),
+        pulseIntervalS:
+            await FlutterForegroundTask.getData<int>(key: pulseIntervalKey) ??
+            0,
+        pulseVibrate:
+            await FlutterForegroundTask.getData<bool>(key: pulseVibrateKey) ??
+            true,
+        // fromTag falls back to English for a missing key and for a tag this
+        // build does not know, so a store written by an older or newer version
+        // can only ever cost the rider their language choice, never the ride.
+        language: AppLanguage.fromTag(
+          await FlutterForegroundTask.getData<String>(key: languageKey),
+        ),
+        // Defaults TRUE for a missing key, which is the safe side: an older store,
+        // or a service the OS recreated mid-ride, costs the rider extra
+        // announcements and never their stop.
+        announceEveryStation:
+            await FlutterForegroundTask.getData<bool>(
+              key: announceEveryStationServiceKey,
+            ) ??
+            true,
+        alarmVolume: await FlutterForegroundTask.getData<double>(
+          key: alarmVolumeKey,
+        ),
+        mediaVolume: await FlutterForegroundTask.getData<double>(
+          key: mediaVolumeKey,
+        ),
+        // NULL, not false, for a missing key. False would assert the rider was on
+        // their speaker, which is a claim, and an older store has no opinion.
+        earphonesAtStart: await FlutterForegroundTask.getData<bool>(
+          key: earphonesAtStartKey,
+        ),
+        // Defaults FALSE for a missing key, which is the safe side here too: an
+        // older store costs the rider a repeated pair of station names, never a
+        // route confirmation they never got. See [routeSpokenKey].
+        routeAlreadySpoken:
+            await FlutterForegroundTask.getData<bool>(key: routeSpokenKey) ??
+            false,
+      );
+    } catch (error, stackTrace) {
+      CrashReporting.report(error, stackTrace);
+      if (!(_chain?.isWatching ?? true)) await _autoOff();
+    }
   }
 
   /// The wind-down countdown expired or [End now] was pressed: run the
@@ -618,8 +711,14 @@ class GeofenceTaskHandler extends TaskHandler {
     // run. This path covers the wind-down auto-off and the four-hour timeout,
     // which ends down the same route. See [rideInFlightKey].
     await writeRideInFlight(false);
-    await chain.stop(reason: 'wind-down auto-off');
-    await FlutterForegroundTask.stopService();
+    try {
+      await chain.stop(reason: 'wind-down auto-off');
+    } catch (error, stackTrace) {
+      CrashReporting.report(error, stackTrace);
+    } finally {
+      // Whatever the teardown did, the notification must not outlive the ride.
+      await FlutterForegroundTask.stopService();
+    }
   }
 
   @override
@@ -643,11 +742,17 @@ class GeofenceTaskHandler extends TaskHandler {
 
   @override
   Future<void> onDestroy(DateTime timestamp, bool isTimeout) async {
+    _arrivalStale?.cancel();
     // onDestroy covers the rider holding End, the OS reclaiming the
     // service, and a timeout. Only the first is the rider's doing, but
     // the handler cannot tell them apart, so the line stays honest about
     // that rather than guessing.
-    await _chain?.stop(reason: 'service destroyed (End pressed, or the OS)');
+    try {
+      await _chain?.stop(reason: 'service destroyed (End pressed, or the OS)');
+    } catch (error, stackTrace) {
+      // The flags below must still be cleared, or the next ride opens on them.
+      CrashReporting.report(error, stackTrace);
+    }
     _chain = null;
     // [rideInFlightKey] IS DELIBERATELY NOT CLEARED HERE, and the 17 Aug 2026
     // bench is why. It used to be, on the reasoning that onDestroy means "an

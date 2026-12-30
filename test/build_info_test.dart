@@ -21,13 +21,20 @@ void main() {
     ).firstMatch(pubspec);
 
     test('pubspec declares a version and a build number', () {
-      expect(version, isNotNull, reason: 'pubspec.yaml needs `version: x.y.z+n`');
+      expect(
+        version,
+        isNotNull,
+        reason: 'pubspec.yaml needs `version: x.y.z+n`',
+      );
     });
 
-    test('the defaults track pubspec, so an un-defined build still tells truth', () {
-      expect(BuildInfo.version, version!.group(1));
-      expect(BuildInfo.buildNumber, version.group(2));
-    });
+    test(
+      'the defaults track pubspec, so an un-defined build still tells truth',
+      () {
+        expect(BuildInfo.version, version!.group(1));
+        expect(BuildInfo.buildNumber, version.group(2));
+      },
+    );
 
     test('a build with no sha says so instead of naming a commit', () {
       expect(BuildInfo.isNamedBuild, isFalse);

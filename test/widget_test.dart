@@ -151,6 +151,17 @@ Future<void> _pocketAndReturn(WidgetTester tester) async {
 }
 
 void main() {
+  // Reduced motion: the rider's dot breathes for as long as it is on screen, so
+  // pumpAndSettle would never find a quiet frame.
+  setUp(() {
+    final dispatcher =
+        TestWidgetsFlutterBinding.ensureInitialized().platformDispatcher;
+    dispatcher.accessibilityFeaturesTestValue = const FakeAccessibilityFeatures(
+      disableAnimations: true,
+    );
+    addTearDown(dispatcher.clearAccessibilityFeaturesTestValue);
+  });
+
   // The alert latches are static so two hosts cannot both open one alert, which
   // means they survive between tests in this process the way they survive
   // between screens in the app. Each test is a new ride.
@@ -474,14 +485,16 @@ void main() {
 
     service.emit(const DestinationReached());
     await tester.pumpAndSettle();
-    expect(find.textContaining("You've arrived at Shahad"), findsOneWidget);
+    expect(find.text("You've arrived at"), findsOneWidget);
+    expect(find.text('Shahad'), findsOneWidget);
 
     // Carried past. The train rolls on and the app tells them to get off at the
     // next station instead.
     service.emit(const AlightingAt('ambivli'));
     await tester.pumpAndSettle();
 
-    expect(find.textContaining("You've arrived at Ambivli"), findsOneWidget);
+    expect(find.text("You've arrived at"), findsOneWidget);
+    expect(find.text('Ambivli'), findsOneWidget);
     expect(find.textContaining("You've arrived at Shahad"), findsNothing);
     // The journey summary still describes the JOURNEY, which was to Shahad.
     // Only the platform under the rider's feet changed.
@@ -504,7 +517,8 @@ void main() {
     service.emit(const DestinationReached());
     await tester.pumpAndSettle();
 
-    expect(find.textContaining("You've arrived at Ambivli"), findsOneWidget);
+    expect(find.text("You've arrived at"), findsOneWidget);
+    expect(find.text('Ambivli'), findsOneWidget);
   });
 
   testWidgets('saving at journey end writes the route the service rode', (
@@ -852,7 +866,7 @@ void main() {
     // recreation test above would pass against a provider hardcoded to "live".
     await _pumpScreen(tester, service: FakeRideServiceClient(running: false));
 
-    expect(find.text('End journey'), findsNothing);
+    expect(find.byKey(const Key('end_journey')), findsNothing);
     expect(
       tester
           .widget<TextField>(find.widgetWithText(TextField, 'Origin'))
@@ -1025,7 +1039,7 @@ void main() {
     expect(service.sarvamGreetingPassed, isTrue);
 
     // AND THE RIDER IS ON THE RIDE. Screen 4, with the ride's own controls.
-    expect(find.text('End journey'), findsOneWidget);
+    expect(find.byKey(const Key('end_journey')), findsOneWidget);
     // The offer is gone, because a ride is running rather than because
     // anything cleared the flag underneath it.
     expect(find.byKey(const Key('resume_ride_card')), findsNothing);
@@ -1135,7 +1149,7 @@ void main() {
     await tester.tap(find.byKey(const Key('resume_ride_card')));
     await tester.pumpAndSettle();
     expect(
-      find.text('End journey'),
+      find.byKey(const Key('end_journey')),
       findsOneWidget,
       reason: 'the fixture is only meaningful from Screen 4 on a live ride',
     );
@@ -1147,7 +1161,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(
-      find.text('End journey'),
+      find.byKey(const Key('end_journey')),
       findsOneWidget,
       reason: 'a live ride may not be left by an accidental back press',
     );
@@ -1200,7 +1214,7 @@ void main() {
 
     await tester.tap(find.byKey(const Key('resume_ride_card')));
     await tester.pumpAndSettle();
-    expect(find.text('End journey'), findsOneWidget);
+    expect(find.byKey(const Key('end_journey')), findsOneWidget);
 
     // HELD FOR THE WHOLE FILL, 1200 ms, not longPress. Flutter's longPress
     // lands at ~500 ms and this control refuses it on purpose, so that a phone
@@ -1214,7 +1228,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(
-      find.text('End journey'),
+      find.byKey(const Key('end_journey')),
       findsNothing,
       reason: 'the rider held End journey and the ride screen let them out',
     );
@@ -1265,7 +1279,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(
-      find.text('End journey'),
+      find.byKey(const Key('end_journey')),
       findsNothing,
       reason: 'the fixture starts with no ride and the rider on Screen 1',
     );
@@ -1293,7 +1307,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(
-      find.text('End journey'),
+      find.byKey(const Key('end_journey')),
       findsOneWidget,
       reason: 'a running ride the rider cannot reach is a ride they will kill',
     );

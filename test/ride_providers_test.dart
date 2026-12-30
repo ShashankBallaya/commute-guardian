@@ -131,8 +131,13 @@ void main() {
         );
         expect(c.read(rideAlertsProvider).windDownLive, isTrue);
 
+        service.emit(const WakeLadderChanged(true, stationId: 'kurla'));
+        await Future<void>.delayed(Duration.zero);
+        expect(c.read(rideAlertsProvider).wakeStationId, 'kurla');
+
         service.emit(const WakeLadderChanged(false));
         await Future<void>.delayed(Duration.zero);
+        expect(c.read(rideAlertsProvider).wakeStationId, isNull);
         expect(c.read(rideAlertsProvider).wakeLadderLive, isFalse);
         expect(c.read(rideAlertsProvider).windDownLive, isTrue);
       },

@@ -11,6 +11,7 @@ import 'package:commute_guardian/screens/home_screen.dart';
 import 'package:commute_guardian/screens/oem_guidance_screen.dart';
 import 'package:commute_guardian/services/journey_suggestion.dart';
 import 'package:commute_guardian/services/oem_guidance.dart';
+import 'package:commute_guardian/services/route_legs.dart';
 import 'package:commute_guardian/screens/preparing_screen.dart';
 import 'package:commute_guardian/screens/route_picker_sheet.dart';
 import 'package:commute_guardian/screens/settings_screen.dart';
@@ -18,8 +19,10 @@ import 'package:commute_guardian/screens/travel_mode_screen.dart';
 import 'package:commute_guardian/screens/wake_alert_screen.dart';
 import 'package:commute_guardian/state/journey_providers.dart';
 import 'package:commute_guardian/state/ride_providers.dart';
+import 'package:commute_guardian/theme/app_theme.dart';
 import 'package:commute_guardian/theme/palette.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -54,7 +57,13 @@ void main() {
   /// Terminus, which is also the busiest station on the line.
   late String longestName;
 
-  setUpAll(() {
+  setUpAll(() async {
+    // The app's own font. The test font draws every letter as a full square,
+    // about twice as wide, and measured a phone nobody has.
+    final font = File('assets/fonts/HankenGrotesk.ttf').readAsBytesSync();
+    await (FontLoader(
+      'Hanken Grotesk',
+    )..addFont(Future.value(ByteData.sublistView(font)))).load();
     stationsJson = File(StationRepository.assetPath).readAsStringSync();
     repo = StationRepository.parse(stationsJson);
     journey = repo.planner.plan(originId: 'thane', destinationId: 'kalyan');
@@ -84,7 +93,16 @@ void main() {
 
     await tester.pumpWidget(
       MediaQuery(
-        data: MediaQueryData(textScaler: TextScaler.linear(textScale)),
+        // Reduced motion, because the rider's dot breathes for ever and there is
+        // no quiet frame for pumpAndSettle to find. Nothing here measures it.
+        //
+        // From the VIEW, so the size and the keyboard are the phone's. A bare
+        // MediaQueryData says the screen is zero wide and no keyboard is up,
+        // and until 30 Dec 2026 that is what every row in this file was told.
+        data: MediaQueryData.fromView(tester.view).copyWith(
+          textScaler: TextScaler.linear(textScale),
+          disableAnimations: true,
+        ),
         child: app,
       ),
     );
@@ -112,7 +130,7 @@ void main() {
       'tall 412x915': Size(412, 915),
     };
     for (final entry in sizes.entries) {
-      for (final scale in <double>[1.0, 1.3]) {
+      for (final scale in <double>[1.0, 1.3, 2.0]) {
         testWidgets('$description, ${entry.key}, text x$scale', (tester) async {
           final overflow = await overflowIn(
             tester,
@@ -144,7 +162,7 @@ void main() {
         }),
         ...overrides,
       ],
-      child: MaterialApp(home: home),
+      child: MaterialApp(theme: commuteGuardianTheme(Palette.dark), home: home),
     );
   }
 
@@ -239,22 +257,11 @@ void main() {
   atEverySize(
     'preparing, waiting for a fix',
     () => MaterialApp(
-      home: PreparingScreen(
+      theme: commuteGuardianTheme(Palette.dark),
+      home: StartingScreen(
         originName: null,
         destinationName: longestName,
-        steps: const [
-          PrepStep(
-            label: 'Finding you',
-            detail: 'This can take a few seconds indoors',
-            status: PrepStatus.active,
-          ),
-          PrepStep(label: 'Watching for your stop', status: PrepStatus.pending),
-          PrepStep(
-            label: 'Direction',
-            detail: 'Confirmed once the train moves',
-            status: PrepStatus.pending,
-          ),
-        ],
+        remaining: null,
         onCancel: () {},
       ),
     ),
@@ -263,18 +270,21 @@ void main() {
   atEverySize(
     'preparing, everything ready',
     () => MaterialApp(
-      home: PreparingScreen(
+      theme: commuteGuardianTheme(Palette.dark),
+      home: StartingScreen(
         originName: longestName,
         destinationName: longestName,
-        steps: const [
-          PrepStep(label: 'Finding you', status: PrepStatus.done),
-          PrepStep(label: 'Watching for your stop', status: PrepStatus.done),
-          PrepStep(
-            label: 'Direction',
-            detail: 'Confirmed once the train moves',
-            status: PrepStatus.done,
-          ),
+        remaining: const AlwaysStoppedAnimation(0),
+        stops: [
+          for (final station
+              in repo.planner
+                  .plan(originId: 'csmt', destinationId: 'kasara')
+                  .chain)
+            RouteStop(station.name),
         ],
+        lastRideMinutes: 128,
+        gps: const StartCheck('GPS found, within 120 m'),
+        sound: const StartCheck('You will not hear the station names'),
         onCancel: () {},
       ),
     ),
@@ -290,6 +300,7 @@ void main() {
     atEverySize(
       'travel mode, ${at.key}',
       () => MaterialApp(
+        theme: commuteGuardianTheme(Palette.dark),
         home: TravelModeScreen(
           wakeEnabled: true,
           onWakeEnabled: _ignore,
@@ -312,6 +323,7 @@ void main() {
   atEverySize(
     'wake alert, climbing',
     () => MaterialApp(
+      theme: commuteGuardianTheme(Palette.dark),
       home: WakeAlertScreen(
         destinationName: longestName,
         lastPassedLine: 'Thakurli passed 19:49',
@@ -324,6 +336,7 @@ void main() {
   atEverySize(
     'wake alert, at full volume',
     () => MaterialApp(
+      theme: commuteGuardianTheme(Palette.dark),
       home: WakeAlertScreen(
         destinationName: 'Kalyan',
         lastPassedLine: null,
@@ -338,6 +351,7 @@ void main() {
   atEverySize(
     'arrival, nothing counting yet',
     () => MaterialApp(
+      theme: commuteGuardianTheme(Palette.dark),
       home: ArrivalScreen(
         destinationName: longestName,
         summaryLine: '52 min • 18 stations • Dadar → Kalyan',
@@ -349,6 +363,7 @@ void main() {
   atEverySize(
     'arrival, counting with the save card',
     () => MaterialApp(
+      theme: commuteGuardianTheme(Palette.dark),
       home: ArrivalScreen(
         destinationName: longestName,
         summaryLine: '52 min • 18 stations • Dadar → Kalyan',
@@ -366,6 +381,7 @@ void main() {
   atEverySize(
     'settings',
     () => MaterialApp(
+      theme: commuteGuardianTheme(Palette.dark),
       home: SettingsScreen(
         settings: const AppSettings(),
         availableLanguages: const {
@@ -402,6 +418,7 @@ void main() {
   atEverySize(
     'oem guidance, five steps',
     () => MaterialApp(
+      theme: commuteGuardianTheme(Palette.dark),
       home: OemGuidanceScreen(
         guidance: oemGuidanceFor(
           const OemDevice(manufacturer: 'Xiaomi', brand: 'Redmi'),
@@ -426,7 +443,7 @@ void main() {
     'route picker, the longest list',
     () => wrap(
       Scaffold(
-        backgroundColor: Palette.ground,
+        backgroundColor: Palette.dark.ground,
         body: RoutePickerSheet(
           destinationName: 'Kalyan',
           options: StationRepository.parse(stationsJson).planner

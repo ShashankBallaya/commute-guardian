@@ -73,7 +73,8 @@ void main() {
     expect(
       timeout,
       greaterThan(elseEnd),
-      reason: 'the bounded wait fell back inside a platform arm, which is '
+      reason:
+          'the bounded wait fell back inside a platform arm, which is '
           'the exact shape of the 21 Aug 2026 Kalyan silence',
     );
   });
@@ -97,7 +98,10 @@ void main() {
     final elseAt = speakNow.indexOf('} else {', branch);
     expect(elseAt, greaterThan(-1), reason: 'the iOS arm is gone');
 
-    final iosArm = speakNow.substring(elseAt, speakNow.indexOf('\n        }', elseAt));
+    final iosArm = speakNow.substring(
+      elseAt,
+      speakNow.indexOf('\n        }', elseAt),
+    );
     expect(
       iosArm,
       contains('unawaited('),
@@ -106,7 +110,8 @@ void main() {
     expect(
       iosArm.contains('await _tts.speak'),
       isFalse,
-      reason: 'awaiting speak() on iOS is the wedge itself: with neither '
+      reason:
+          'awaiting speak() on iOS is the wedge itself: with neither '
           'didFinish nor didCancel, that future never completes',
     );
   });
@@ -118,7 +123,10 @@ void main() {
     // must release too.
     final catchAt = speakNow.indexOf('} catch (error) {');
     expect(catchAt, greaterThan(-1));
-    final catchArm = speakNow.substring(catchAt, speakNow.indexOf('} finally {', catchAt));
+    final catchArm = speakNow.substring(
+      catchAt,
+      speakNow.indexOf('} finally {', catchAt),
+    );
     expect(
       catchArm,
       contains('_finishUtterance()'),
@@ -140,7 +148,8 @@ void main() {
     expect(
       int.parse(match!.group(1)!),
       greaterThanOrEqualTo(25),
-      reason: 'the longest measured welcome is 19.2 s, and 20 s already fired '
+      reason:
+          'the longest measured welcome is 19.2 s, and 20 s already fired '
           'on a healthy utterance',
     );
   });
@@ -149,7 +158,9 @@ void main() {
     late String release;
 
     setUpAll(() {
-      final start = source.indexOf('Future<void> _releaseLadderAudio() async {');
+      final start = source.indexOf(
+        'Future<void> _releaseLadderAudio() async {',
+      );
       expect(start, greaterThan(-1), reason: '_releaseLadderAudio is gone');
       final end = source.indexOf('\n  }', start);
       release = source.substring(start, end);
@@ -169,7 +180,11 @@ void main() {
       final stop = release.indexOf('_tts.stop()');
       final configure = release.indexOf('_session?.configure(');
       expect(stop, greaterThan(-1), reason: 'the ladder line is never stopped');
-      expect(configure, greaterThan(-1), reason: 'the profile is never restored');
+      expect(
+        configure,
+        greaterThan(-1),
+        reason: 'the profile is never restored',
+      );
       expect(
         stop,
         lessThan(configure),
@@ -188,7 +203,8 @@ void main() {
       expect(
         finish,
         greaterThan(configure),
-        reason: 'releasing the queue before the profile is back just moves '
+        reason:
+            'releasing the queue before the profile is back just moves '
             'the failure to the next announcement',
       );
     });

@@ -2,8 +2,8 @@
 <!--
   DARK IN BOTH MODES, deliberately. This is the day file and it carries the
   same dark parent as values-night, which looks wrong until you remember that
-  the app has no light theme: ThemeData(brightness: Brightness.dark) always,
-  ground 0xFF0F1722.
+  the app starts dark (ground 0xFF0B0D10) whatever mode the phone is in. The
+  light version is a switch inside the app.
 
   Flutter's untouched default was Theme.Light.NoTitleBar here plus a white
   launch_background, so every cold start on a light-mode Android phone showed a

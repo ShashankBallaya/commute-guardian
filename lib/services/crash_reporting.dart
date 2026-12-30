@@ -186,6 +186,20 @@ class CrashReporting {
     await Sentry.init((options) => _configure(options, isolate: 'service'));
   }
 
+  /// Reports an error the app caught and survived. Does nothing without a DSN.
+  ///
+  /// Never awaited by a caller and never throws: it is called from the paths
+  /// that keep the wake alarm alive after something else has failed.
+  static void report(Object error, StackTrace stackTrace) {
+    if (!isEnabled) return;
+    unawaited(
+      Sentry.captureException(
+        error,
+        stackTrace: stackTrace,
+      ).then((_) {}, onError: (Object _) {}),
+    );
+  }
+
   /// Sends one deliberate error, so a build can prove its DSN reaches Sentry.
   ///
   /// Worth a debug button because the failure mode of crash reporting is

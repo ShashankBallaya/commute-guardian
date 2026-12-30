@@ -27,7 +27,8 @@ void main() {
 
   testWidgets('it says what to do and which stop it is for', (tester) async {
     await pumpAlert(tester);
-    expect(find.text('Wake up\nKalyan is next'), findsOneWidget);
+    expect(find.bySemanticsLabel('Wake up. Kalyan is next'), findsOneWidget);
+    expect(find.text('Kalyan'), findsOneWidget);
     expect(find.text('Thakurli passed 19:49'), findsOneWidget);
   });
 
@@ -91,43 +92,38 @@ void main() {
     expect(button.style!.fontWeight, FontWeight.w700);
   });
 
-  testWidgets('the glow escalates with the ladder, without naming a total', (
+  testWidgets('the level climbs with the sound and is full when it is', (
     tester,
   ) async {
-    // A rider who surfaces mid-ladder should be able to SEE it has been going a
-    // while. This is the honest version of "rung 2 of 4": it conveys duration
-    // without promising an end.
-    double glowFor(int rung) {
-      final container = tester.widget<AnimatedContainer>(
-        find.byType(AnimatedContainer),
+    // A rider who surfaces mid-ladder should SEE how loud it has got. The
+    // honest version of "rung 2 of 4": a level, never a count that runs out.
+    int lit() {
+      final row = find.byWidgetPredicate(
+        (w) => w.key.toString().contains('alarm_level_'),
       );
-      return ((container.decoration! as BoxDecoration).boxShadow!.first.color)
-          .a;
+      return int.parse(
+        RegExp(
+          r'alarm_level_(\d+)',
+        ).firstMatch(tester.widget(row).key.toString())!.group(1)!,
+      );
     }
 
-    await tester.pumpWidget(
-      MaterialApp(
-        home: WakeAlertScreen(
-          destinationName: 'Kalyan',
-          rung: 1,
-          onAcknowledge: () {},
+    final seen = <int>[];
+    for (final (rung, climbing) in [(1, true), (2, true), (3, false)]) {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: WakeAlertScreen(
+            destinationName: 'Kalyan',
+            rung: rung,
+            climbing: climbing,
+            onAcknowledge: () {},
+          ),
         ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    final first = glowFor(1);
-
-    await tester.pumpWidget(
-      MaterialApp(
-        home: WakeAlertScreen(
-          destinationName: 'Kalyan',
-          rung: 3,
-          onAcknowledge: () {},
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(glowFor(3), greaterThan(first));
+      );
+      await tester.pumpAndSettle();
+      seen.add(lit());
+    }
+    expect(seen, [3, 6, 8]);
   });
 
   testWidgets('the ack target is big enough to hit without aiming', (
@@ -222,8 +218,7 @@ void main() {
     await tester.tap(find.text('open'));
     await tester.pumpAndSettle();
 
-    // Scoped to the ack button's own AnimatedScale. The alarm glyph has one
-    // too, so byType alone finds two and throws.
+    // Scoped to the ack button's own AnimatedScale: Pressable has one too.
     double nudgeScale() => tester
         .widget<AnimatedScale>(
           find
@@ -263,7 +258,8 @@ void main() {
   testWidgets('nothing passed yet simply omits the line', (tester) async {
     await pumpAlert(tester, lastPassedLine: null);
     expect(find.textContaining('passed'), findsNothing);
-    expect(find.text('Wake up\nKalyan is next'), findsOneWidget);
+    expect(find.bySemanticsLabel('Wake up. Kalyan is next'), findsOneWidget);
+    expect(find.text('Kalyan'), findsOneWidget);
   });
 }
 

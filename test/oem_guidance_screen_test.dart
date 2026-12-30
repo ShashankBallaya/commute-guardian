@@ -40,8 +40,6 @@ void main() {
     return events;
   }
 
-
-
   /// Scrolls the document to the deep link, which lives WITH the steps.
   ///
   /// Deliberate: the button opens the screen those steps are performed on, so
@@ -92,30 +90,29 @@ void main() {
     expect(find.text('Done'), findsOneWidget);
   });
 
-  testWidgets(
-    'A DEEP LINK THAT OPENS NOTHING IS REPLACED BY THE TRUTH',
-    (tester) async {
-      // The OEM components differ by skin version and several are no longer
-      // exported. A button that silently does nothing is the worst thing this
-      // particular screen could ship, because the rider has no other way to
-      // tell whether they are looking at a broken app or a phone that just
-      // works differently.
-      final events = await pumpGuidance(tester, opens: null);
-      await scrollToDeepLink(tester);
+  testWidgets('A DEEP LINK THAT OPENS NOTHING IS REPLACED BY THE TRUTH', (
+    tester,
+  ) async {
+    // The OEM components differ by skin version and several are no longer
+    // exported. A button that silently does nothing is the worst thing this
+    // particular screen could ship, because the rider has no other way to
+    // tell whether they are looking at a broken app or a phone that just
+    // works differently.
+    final events = await pumpGuidance(tester, opens: null);
+    await scrollToDeepLink(tester);
 
-      expect(find.byKey(const Key('oem_open_setting')), findsOneWidget);
+    expect(find.byKey(const Key('oem_open_setting')), findsOneWidget);
 
-      await tester.tap(find.byKey(const Key('oem_open_setting')));
-      await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('oem_open_setting')));
+    await tester.pumpAndSettle();
 
-      expect(events, contains('open'));
-      expect(find.byKey(const Key('oem_open_setting')), findsNothing);
-      expect(
-        find.textContaining('will not open that screen directly'),
-        findsOneWidget,
-      );
-    },
-  );
+    expect(events, contains('open'));
+    expect(find.byKey(const Key('oem_open_setting')), findsNothing);
+    expect(
+      find.textContaining('will not open that screen directly'),
+      findsOneWidget,
+    );
+  });
 
   testWidgets('a deep link that works leaves the button alone', (tester) async {
     await pumpGuidance(tester);

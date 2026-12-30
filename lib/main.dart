@@ -23,6 +23,7 @@ import 'state/ride_providers.dart';
 import 'state/settings_providers.dart';
 import 'theme/app_theme.dart';
 import 'theme/palette.dart';
+import 'widgets/light_switch.dart';
 import 'widgets/pressable.dart';
 import 'widgets/primary_button.dart';
 import 'widgets/status_chip.dart';
@@ -40,15 +41,7 @@ void main() {
   // `.light` means light CONTENT (Brightness.light icons), which is the
   // opposite of what the name suggests on first reading, so both bars are also
   // set explicitly rather than left to the preset.
-  SystemChrome.setSystemUIOverlayStyle(
-    const SystemUiOverlayStyle(
-      statusBarColor: Colors.transparent,
-      statusBarIconBrightness: Brightness.light,
-      statusBarBrightness: Brightness.dark,
-      systemNavigationBarColor: Palette.ground,
-      systemNavigationBarIconBrightness: Brightness.light,
-    ),
-  );
+  SystemChrome.setSystemUIOverlayStyle(systemBarsFor(Palette.dark));
   // ProviderScope holds the UI isolate's providers. It is deliberately absent
   // from the service isolate (lib/foreground/geofence_task_handler.dart):
   // providers do not cross isolates, and the ride's truth lives over there.
@@ -93,14 +86,23 @@ void main() {
   );
 }
 
-class CommuteGuardianDebugApp extends StatelessWidget {
+class CommuteGuardianDebugApp extends ConsumerWidget {
   const CommuteGuardianDebugApp({super.key});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    // valueOrNull: a colour preference that cannot be read must cost the rider
+    // the preference and never the app.
+    final light = ref.watch(lightVersionProvider).valueOrNull ?? false;
+    final palette = light ? Palette.light : Palette.dark;
     return MaterialApp(
       title: 'Commute Guardian',
-      theme: commuteGuardianTheme(),
+      theme: commuteGuardianTheme(palette),
+      // Every screen, including ones that set no style of their own.
+      builder: (context, child) => AnnotatedRegion<SystemUiOverlayStyle>(
+        value: systemBarsFor(palette),
+        child: child!,
+      ),
       home: const _EntryGate(),
     );
   }
@@ -262,6 +264,8 @@ class _RideDebugScreenState extends ConsumerState<RideDebugScreen>
         builder: (context) => StatefulBuilder(
           builder: (context, setLocal) => TravelModeScreen(
             journey: journey,
+            linesById: repo.linesById,
+            corner: const LightSwitch(),
             reachedIndex: 2,
             wakeChoice: choice,
             wakeEnabled: _previewWakeEnabled,
@@ -292,7 +296,7 @@ class _RideDebugScreenState extends ConsumerState<RideDebugScreen>
   Future<void> _previewScreen5() async {
     final counting = await showModalBottomSheet<bool>(
       context: context,
-      backgroundColor: Palette.surfaceSolid,
+      backgroundColor: context.palette.sheet,
       builder: (sheet) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -303,7 +307,10 @@ class _RideDebugScreenState extends ConsumerState<RideDebugScreen>
             ])
               ListTile(
                 key: Key('preview_screen5_$isCounting'),
-                title: Text(label, style: const TextStyle(color: Palette.text)),
+                title: Text(
+                  label,
+                  style: TextStyle(color: context.palette.text),
+                ),
                 onTap: () => Navigator.of(sheet).pop(isCounting),
               ),
           ],
@@ -370,7 +377,7 @@ class _RideDebugScreenState extends ConsumerState<RideDebugScreen>
   Future<void> _previewScreen3() async {
     final choice = await showModalBottomSheet<int>(
       context: context,
-      backgroundColor: Palette.surfaceSolid,
+      backgroundColor: context.palette.sheet,
       builder: (sheet) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -383,7 +390,10 @@ class _RideDebugScreenState extends ConsumerState<RideDebugScreen>
             ].indexed)
               ListTile(
                 key: Key('preview_screen3_$index'),
-                title: Text(label, style: const TextStyle(color: Palette.text)),
+                title: Text(
+                  label,
+                  style: TextStyle(color: context.palette.text),
+                ),
                 onTap: () => Navigator.of(sheet).pop(index),
               ),
           ],
@@ -451,25 +461,10 @@ class _RideDebugScreenState extends ConsumerState<RideDebugScreen>
 
     await Navigator.of(context).push<void>(
       MaterialPageRoute(
-        builder: (context) => PreparingScreen(
-          originName: nameOf(draft.originId, 'Shahad'),
+        builder: (context) => StartingScreen(
+          originName: null,
           destinationName: nameOf(draft.destinationId, 'Kalyan'),
-          steps: const [
-            PrepStep(
-              label: 'Finding you',
-              detail: 'This can take a few seconds indoors',
-              status: PrepStatus.active,
-            ),
-            PrepStep(
-              label: 'Watching for your stop',
-              status: PrepStatus.pending,
-            ),
-            PrepStep(
-              label: 'Direction',
-              detail: 'Confirmed once the train moves',
-              status: PrepStatus.pending,
-            ),
-          ],
+          remaining: null,
           onCancel: () => Navigator.of(context).maybePop(),
         ),
       ),
@@ -595,7 +590,7 @@ class _RideDebugScreenState extends ConsumerState<RideDebugScreen>
               ],
               const SizedBox(height: 20),
               Container(
-                decoration: Palette.glassCard(radius: 24),
+                decoration: context.palette.card(radius: 24),
                 padding: const EdgeInsets.all(16),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -645,7 +640,7 @@ class _RideDebugScreenState extends ConsumerState<RideDebugScreen>
                       child: ElevatedButton(
                         key: const Key('im_awake'),
                         onPressed: _wakeAck,
-                        style: _urgentButtonStyle,
+                        style: _urgentButtonStyle(context.palette),
                         child: const Text(
                           "I'm awake",
                           style: TextStyle(
@@ -675,7 +670,7 @@ class _RideDebugScreenState extends ConsumerState<RideDebugScreen>
                       child: ElevatedButton(
                         key: const Key('wind_down_end_now'),
                         onPressed: _windDownEndNow,
-                        style: _urgentButtonStyle,
+                        style: _urgentButtonStyle(context.palette),
                         child: const Text(
                           'End now',
                           style: TextStyle(
@@ -746,19 +741,11 @@ class _RideDebugScreenState extends ConsumerState<RideDebugScreen>
                             children: [
                               // History icon per the design system: the plain
                               // clock-with-counterclockwise-arrow, never a stopwatch.
-                              SizedBox(
-                                width: 22,
-                                child: IconButton(
-                                  key: const Key('history_button'),
-                                  padding: EdgeInsets.zero,
-                                  iconSize: 18,
-                                  tooltip: 'Journey history',
-                                  icon: Icon(
-                                    Icons.history,
-                                    color: Palette.textDim(0.6),
-                                  ),
-                                  onPressed: showHistory,
-                                ),
+                              _BenchIcon(
+                                buttonKey: const Key('history_button'),
+                                tooltip: 'Journey history',
+                                icon: Icons.history,
+                                onPressed: showHistory,
                               ),
                               // 8, not 14: the sixth preview icon (Screen 5) overflowed
                               // this row by 28 px on the 3T.
@@ -767,19 +754,11 @@ class _RideDebugScreenState extends ConsumerState<RideDebugScreen>
                               // The debug screen stays the app's home until Screen 1
                               // is approved on a device, so nothing half-finished can
                               // block a bench or a ride.
-                              SizedBox(
-                                width: 22,
-                                child: IconButton(
-                                  key: const Key('home_preview_button'),
-                                  padding: EdgeInsets.zero,
-                                  iconSize: 18,
-                                  tooltip: 'Preview Screen 1',
-                                  icon: Icon(
-                                    Icons.home_outlined,
-                                    color: Palette.textDim(0.6),
-                                  ),
-                                  onPressed: _previewHome,
-                                ),
+                              _BenchIcon(
+                                buttonKey: const Key('home_preview_button'),
+                                tooltip: 'Preview Screen 1',
+                                icon: Icons.home_outlined,
+                                onPressed: _previewHome,
                               ),
                               // 8, not 14: the sixth preview icon (Screen 5) overflowed
                               // this row by 28 px on the 3T.
@@ -792,105 +771,63 @@ class _RideDebugScreenState extends ConsumerState<RideDebugScreen>
                               // ONE entry for all four Screen 3 states. Three separate
                               // icons filled this row and left no space for D; a
                               // chooser scales and keeps the row readable.
-                              SizedBox(
-                                width: 22,
-                                child: IconButton(
-                                  key: const Key('preparing_preview_button'),
-                                  padding: EdgeInsets.zero,
-                                  iconSize: 18,
-                                  tooltip: 'Preview Screen 3',
-                                  icon: Icon(
-                                    Icons.hourglass_empty,
-                                    color: Palette.textDim(0.6),
-                                  ),
-                                  onPressed: _previewScreen3,
+                              _BenchIcon(
+                                buttonKey: const Key(
+                                  'preparing_preview_button',
                                 ),
+                                tooltip: 'Preview Screen 3',
+                                icon: Icons.hourglass_empty,
+                                onPressed: _previewScreen3,
                               ),
                               // 8, not 14: the sixth preview icon (Screen 5) overflowed
                               // this row by 28 px on the 3T.
                               const SizedBox(width: 8),
-                              SizedBox(
-                                width: 22,
-                                child: IconButton(
-                                  key: const Key('travel_mode_preview_button'),
-                                  padding: EdgeInsets.zero,
-                                  iconSize: 18,
-                                  tooltip: 'Preview Screen 4',
-                                  icon: Icon(
-                                    Icons.train_outlined,
-                                    color: Palette.textDim(0.6),
-                                  ),
-                                  onPressed: _previewTravelMode,
+                              _BenchIcon(
+                                buttonKey: const Key(
+                                  'travel_mode_preview_button',
                                 ),
+                                tooltip: 'Preview Screen 4',
+                                icon: Icons.train_outlined,
+                                onPressed: _previewTravelMode,
                               ),
                               // 8, not 14: the sixth preview icon (Screen 5) overflowed
                               // this row by 28 px on the 3T.
                               const SizedBox(width: 8),
-                              SizedBox(
-                                width: 22,
-                                child: IconButton(
-                                  key: const Key('arrival_preview_button'),
-                                  padding: EdgeInsets.zero,
-                                  iconSize: 18,
-                                  tooltip: 'Preview Screen 5',
-                                  icon: Icon(
-                                    Icons.flag_outlined,
-                                    color: Palette.textDim(0.6),
-                                  ),
-                                  onPressed: _previewScreen5,
-                                ),
+                              _BenchIcon(
+                                buttonKey: const Key('arrival_preview_button'),
+                                tooltip: 'Preview Screen 5',
+                                icon: Icons.flag_outlined,
+                                onPressed: _previewScreen5,
                               ),
                               // 8, not 14: the sixth preview icon (Screen 5) overflowed
                               // this row by 28 px on the 3T.
                               const SizedBox(width: 8),
-                              SizedBox(
-                                width: 22,
-                                child: IconButton(
-                                  key: const Key('wake_alert_preview_button'),
-                                  padding: EdgeInsets.zero,
-                                  iconSize: 18,
-                                  tooltip: 'Preview the wake alert',
-                                  icon: Icon(
-                                    Icons.notifications_active_outlined,
-                                    color: Palette.textDim(0.6),
-                                  ),
-                                  onPressed: _previewWakeAlert,
+                              _BenchIcon(
+                                buttonKey: const Key(
+                                  'wake_alert_preview_button',
                                 ),
+                                tooltip: 'Preview the wake alert',
+                                icon: Icons.notifications_active_outlined,
+                                onPressed: _previewWakeAlert,
                               ),
                               // 8, not 14: the sixth preview icon (Screen 5) overflowed
                               // this row by 28 px on the 3T.
                               const SizedBox(width: 8),
-                              SizedBox(
-                                width: 22,
-                                child: IconButton(
-                                  key: const Key('settings_preview_button'),
-                                  padding: EdgeInsets.zero,
-                                  iconSize: 18,
-                                  tooltip: 'Preview Screen 6',
-                                  icon: Icon(
-                                    Icons.settings_outlined,
-                                    color: Palette.textDim(0.6),
-                                  ),
-                                  onPressed: openSettings,
-                                ),
+                              _BenchIcon(
+                                buttonKey: const Key('settings_preview_button'),
+                                tooltip: 'Preview Screen 6',
+                                icon: Icons.settings_outlined,
+                                onPressed: openSettings,
                               ),
                               const SizedBox(width: 8),
                               // Sends one deliberate event to Sentry and says
                               // what happened. The row scrolls, which is why a
                               // ninth icon is allowed to exist.
-                              SizedBox(
-                                width: 22,
-                                child: IconButton(
-                                  key: const Key('sentry_test_button'),
-                                  padding: EdgeInsets.zero,
-                                  iconSize: 18,
-                                  tooltip: 'Send a test event to Sentry',
-                                  icon: Icon(
-                                    Icons.bug_report_outlined,
-                                    color: Palette.textDim(0.6),
-                                  ),
-                                  onPressed: _testCrashReporting,
-                                ),
+                              _BenchIcon(
+                                buttonKey: const Key('sentry_test_button'),
+                                tooltip: 'Send a test event to Sentry',
+                                icon: Icons.bug_report_outlined,
+                                onPressed: _testCrashReporting,
                               ),
                             ],
                           ),
@@ -911,23 +848,23 @@ class _RideDebugScreenState extends ConsumerState<RideDebugScreen>
                           children: [
                             Text(
                               'Sarvam greeting',
-                              style: TextStyle(color: Palette.textDim(0.6)),
+                              style: TextStyle(color: context.palette.textSoft),
                             ),
                             Switch(
                               key: const Key('sarvam_greeting_switch'),
                               value: _sarvamGreeting,
-                              activeThumbColor: Palette.dotGreen,
+                              activeThumbColor: context.palette.central,
                               onChanged: (value) =>
                                   setState(() => _sarvamGreeting = value),
                             ),
                             Text(
                               'Sarvam clips',
-                              style: TextStyle(color: Palette.textDim(0.6)),
+                              style: TextStyle(color: context.palette.textSoft),
                             ),
                             Switch(
                               key: const Key('sarvam_clips_switch'),
                               value: _sarvamClips,
-                              activeThumbColor: Palette.dotGreen,
+                              activeThumbColor: context.palette.central,
                               onChanged: (value) =>
                                   setState(() => _sarvamClips = value),
                             ),
@@ -959,13 +896,44 @@ class _RideDebugScreenState extends ConsumerState<RideDebugScreen>
 /// wind-down End now. Loud enough to find half-asleep, and crimson stays
 /// reserved for starting or ending a journey (see the palette rule in
 /// design-system decisions). Shared so the two cannot drift apart.
-ButtonStyle get _urgentButtonStyle => ElevatedButton.styleFrom(
-  backgroundColor: Palette.text,
-  foregroundColor: Palette.ground,
+ButtonStyle _urgentButtonStyle(Palette palette) => ElevatedButton.styleFrom(
+  backgroundColor: palette.text,
+  foregroundColor: palette.ground,
   padding: const EdgeInsets.symmetric(vertical: 14),
   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
   elevation: 0,
 );
+
+/// One icon in the bench row. 22 wide, so eight of them and the two switches
+/// share a 3T's width.
+class _BenchIcon extends StatelessWidget {
+  const _BenchIcon({
+    required this.buttonKey,
+    required this.tooltip,
+    required this.icon,
+    required this.onPressed,
+  });
+
+  final Key buttonKey;
+  final String tooltip;
+  final IconData icon;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: 22,
+      child: IconButton(
+        key: buttonKey,
+        padding: EdgeInsets.zero,
+        iconSize: 18,
+        tooltip: tooltip,
+        icon: Icon(icon, color: context.palette.textSoft),
+        onPressed: onPressed,
+      ),
+    );
+  }
+}
 
 class _TestButton extends StatelessWidget {
   const _TestButton({
@@ -992,10 +960,12 @@ class _TestButton extends StatelessWidget {
       onPressed: onPressed,
       onLongPress: onLongPress,
       style: OutlinedButton.styleFrom(
-        foregroundColor: Palette.textDim(0.75),
-        disabledForegroundColor: Palette.textDim(0.25),
+        foregroundColor: context.palette.text,
+        disabledForegroundColor: context.palette.textFaint,
         side: BorderSide(
-          color: enabled ? Palette.textDim(0.3) : Palette.textDim(0.12),
+          color: enabled
+              ? context.palette.textFaint
+              : context.palette.textFaint,
         ),
         padding: const EdgeInsets.symmetric(vertical: 14),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
@@ -1018,7 +988,7 @@ class _ChipTipBanner extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      decoration: Palette.glassCard(radius: 16),
+      decoration: context.palette.card(radius: 16),
       padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
       child: Row(
         children: [
@@ -1026,7 +996,7 @@ class _ChipTipBanner extends StatelessWidget {
             child: Text(
               "Couldn't find your location. Tap the chip above to try again, "
               'or pick your origin by hand.',
-              style: TextStyle(fontSize: 13, color: Palette.textDim(0.8)),
+              style: TextStyle(fontSize: 13, color: context.palette.text),
             ),
           ),
           // The SECOND rippling TextButton, and the punchlist only knew about
@@ -1045,7 +1015,7 @@ class _ChipTipBanner extends StatelessWidget {
               padding: const EdgeInsets.symmetric(horizontal: 8),
               child: Text(
                 'Got it',
-                style: TextStyle(fontSize: 14, color: Palette.text),
+                style: TextStyle(fontSize: 14, color: context.palette.text),
               ),
             ),
           ),
@@ -1080,7 +1050,7 @@ class _StationPicker extends StatelessWidget {
       context: context,
       isScrollControlled: true,
       // Opaque: the sheet is drawn over the screen behind it.
-      backgroundColor: Palette.surfaceSolid,
+      backgroundColor: context.palette.sheet,
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
@@ -1100,10 +1070,13 @@ class _StationPicker extends StatelessWidget {
       enabled: enabled && stations.isNotEmpty,
       readOnly: true,
       showCursor: false,
-      style: const TextStyle(color: Palette.text),
+      style: TextStyle(color: context.palette.text),
       decoration: InputDecoration(
         labelText: label,
-        suffixIcon: Icon(Icons.arrow_drop_down, color: Palette.textDim(0.6)),
+        suffixIcon: Icon(
+          Icons.arrow_drop_down,
+          color: context.palette.textSoft,
+        ),
       ),
       onTap: () => _openSheet(context),
     );
@@ -1149,7 +1122,7 @@ class _StationSearchSheetState extends State<_StationSearchSheet> {
                 width: 40,
                 height: 4,
                 decoration: BoxDecoration(
-                  color: Palette.textDim(0.25),
+                  color: context.palette.textFaint,
                   borderRadius: BorderRadius.circular(2),
                 ),
               ),
@@ -1169,18 +1142,18 @@ class _StationSearchSheetState extends State<_StationSearchSheet> {
                       fontSize: 11,
                       fontWeight: FontWeight.w600,
                       letterSpacing: 0.6,
-                      color: Palette.textDim(0.4),
+                      color: context.palette.textSoft,
                     ),
                   ),
                   const SizedBox(height: 6),
                   TextField(
                     autofocus: true,
-                    style: const TextStyle(color: Palette.text),
+                    style: TextStyle(color: context.palette.text),
                     decoration: InputDecoration(
                       hintText: 'Search stations',
                       prefixIcon: Icon(
                         Icons.search,
-                        color: Palette.textDim(0.5),
+                        color: context.palette.textSoft,
                       ),
                     ),
                     onChanged: (text) => setState(() => _query = text),
@@ -1193,7 +1166,7 @@ class _StationSearchSheetState extends State<_StationSearchSheet> {
                   ? Center(
                       child: Text(
                         'No stations match.',
-                        style: TextStyle(color: Palette.textDim(0.5)),
+                        style: TextStyle(color: context.palette.textSoft),
                       ),
                     )
                   : ListView.builder(
@@ -1203,13 +1176,13 @@ class _StationSearchSheetState extends State<_StationSearchSheet> {
                         return ListTile(
                           title: Text(
                             station.name,
-                            style: const TextStyle(color: Palette.text),
+                            style: TextStyle(color: context.palette.text),
                           ),
                           trailing: Text(
                             station.code,
                             style: TextStyle(
                               fontSize: 11,
-                              color: Palette.textDim(0.5),
+                              color: context.palette.textSoft,
                             ),
                           ),
                           onTap: () => Navigator.of(context).pop(station),
@@ -1239,13 +1212,13 @@ class _JourneySummary extends StatelessWidget {
     if (error != null) {
       return Text(
         error!,
-        style: const TextStyle(fontSize: 13, color: Palette.dotAmber),
+        style: TextStyle(fontSize: 13, color: context.palette.textFaint),
       );
     }
     if (journey == null) {
       return Text(
         'Pick an origin and a destination.',
-        style: TextStyle(fontSize: 13, color: Palette.textDim(0.5)),
+        style: TextStyle(fontSize: 13, color: context.palette.textSoft),
       );
     }
 
@@ -1286,7 +1259,7 @@ class _JourneySummary extends StatelessWidget {
           style: TextStyle(
             fontSize: 13,
             fontWeight: FontWeight.w600,
-            color: Palette.textDim(0.85),
+            color: context.palette.text,
           ),
         ),
         const SizedBox(height: 4),
@@ -1300,7 +1273,7 @@ class _JourneySummary extends StatelessWidget {
           child: SingleChildScrollView(
             child: Text(
               stops.map((s) => s.name).join(' → '),
-              style: TextStyle(fontSize: 12, color: Palette.textDim(0.5)),
+              style: TextStyle(fontSize: 12, color: context.palette.textSoft),
             ),
           ),
         ),
@@ -1320,7 +1293,7 @@ class _DebugLog extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       decoration: BoxDecoration(
-        border: Border.all(color: Palette.textDim(0.1)),
+        border: Border.all(color: context.palette.textFaint),
         borderRadius: BorderRadius.circular(16),
       ),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
@@ -1338,7 +1311,7 @@ class _DebugLog extends StatelessWidget {
                   fontSize: 11,
                   fontWeight: FontWeight.w600,
                   letterSpacing: 0.6,
-                  color: Palette.textDim(0.4),
+                  color: context.palette.textSoft,
                 ),
               ),
               const SizedBox(height: 4),
@@ -1350,7 +1323,7 @@ class _DebugLog extends StatelessWidget {
                         'Events will stream here once a journey starts.',
                         style: TextStyle(
                           fontSize: 12,
-                          color: Palette.textDim(0.35),
+                          color: context.palette.textSoft,
                         ),
                       ),
                     )
@@ -1362,7 +1335,7 @@ class _DebugLog extends StatelessWidget {
                         style: TextStyle(
                           fontFamily: 'monospace',
                           fontSize: 11,
-                          color: Palette.textDim(0.55),
+                          color: context.palette.textSoft,
                         ),
                       ),
                     ),
@@ -1422,7 +1395,7 @@ class _JourneyCta extends StatelessWidget {
       onLongPress: onEnd,
       style: ElevatedButton.styleFrom(
         backgroundColor: Palette.crimson,
-        foregroundColor: Palette.text,
+        foregroundColor: context.palette.text,
         padding: const EdgeInsets.symmetric(vertical: 14),
         shape: shape,
         elevation: 0,
@@ -1436,7 +1409,7 @@ class _JourneyCta extends StatelessWidget {
           ),
           Text(
             'hold to confirm',
-            style: TextStyle(fontSize: 12, color: Palette.textDim(0.7)),
+            style: TextStyle(fontSize: 12, color: context.palette.textSoft),
           ),
         ],
       ),

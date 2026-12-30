@@ -1016,6 +1016,42 @@ void main() {
       expect(across.single.stationId, 'dadar');
       expect(ride.reachedIndex, 3);
     });
+
+    test('THE EMPTY BAND IS IN ONE PLACE, whichever way the rider walks', () {
+      // 29 Dec 2026. The 28 Aug ride put Central fixes at +1 m and below and
+      // Western ones at +58 and above, so the boundary is +30, on the WESTERN
+      // side of the rails. It was mirrored to -30 for a rider walking the
+      // other way, inside the Central cluster, so somebody standing between
+      // -30 and +1 on the Central platform was never told to take the train.
+      RideProgress atWestern() {
+        final ride = RideProgress(
+          chain: _dadarReturnChain,
+          destinationStationId: 'matunga',
+          walkInterchangeStationIds: const {'dadar_western'},
+          walkCrossings: const {'dadar_western': _dadarRails},
+        );
+        ride.onFix(lat: 19.0074717, lng: 72.8358965, accuracyM: 20);
+        ride.onFix(lat: 19.01826, lng: 72.84234, accuracyM: 14);
+        expect(ride.reachedIndex, 2);
+        return ride;
+      }
+
+      // +8 m: Central, and well short of the band.
+      final onCentral = atWestern().onFix(
+        lat: 19.018298,
+        lng: 72.843318,
+        accuracyM: 14,
+      );
+      expect(onCentral.map((a) => a.stationId), contains('dadar'));
+
+      // +66 m: near the closest a Western fix ever came to the rails.
+      final stillWestern = atWestern().onFix(
+        lat: 19.018648,
+        lng: 72.842907,
+        accuracyM: 14,
+      );
+      expect(stillWestern.map((a) => a.stationId), isNot(contains('dadar')));
+    });
   });
 
   group('THE 5 SEP 2026 FALSE PASS AT KURLA', () {

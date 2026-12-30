@@ -6,11 +6,19 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:permission_handler/permission_handler.dart';
 
 import '../models/app_settings.dart';
+import '../models/line.dart';
+import '../services/pulse_output.dart';
+import '../services/route_legs.dart';
+import '../services/self_audio_interruption.dart';
+import '../state/alarm_trial.dart';
+import '../widgets/light_switch.dart';
 import '../models/journey.dart';
 import '../models/route_option.dart';
 import '../models/station.dart';
 import '../services/analytics.dart';
+import '../services/arrival_estimate.dart';
 import '../services/build_info.dart';
+import '../services/crash_reporting.dart';
 import '../services/ride_log_export.dart';
 import '../services/permissions_gateway.dart';
 import '../services/relaunch_lifeline.dart';
@@ -236,6 +244,9 @@ mixin RideOrchestration<T extends ConsumerStatefulWidget> on ConsumerState<T> {
     ref.listenManual(liveRideProvider, (previous, next) {
       final arrived = next.valueOrNull?.destinationReached ?? false;
       final wasArrived = previous?.valueOrNull?.destinationReached ?? false;
+      // An alert that could not open because the ride was not loaded yet gets
+      // its second chance here, which is the moment the ride IS loaded.
+      if (mounted) _openWakeAlertIfDue();
       if (!arrived || wasArrived || _arrivalShown || !mounted) return;
       _arrivalShown = true;
       unawaited(showArrival());
@@ -260,16 +271,51 @@ mixin RideOrchestration<T extends ConsumerStatefulWidget> on ConsumerState<T> {
   void _watchForWakeLadder() {
     ref.listenManual(rideAlertsProvider, (previous, next) {
       if (!mounted) return;
-      if (next.wakeLadderLive && !_wakeAlertShown) {
-        _wakeAlertShown = true;
-        unawaited(showWakeAlert());
-      } else if (!next.wakeLadderLive) {
+      _openWakeAlertIfDue();
+      if (!next.wakeLadderLive) {
         _wakeAlertShown = false;
+        _releaseAlarmWaiters();
       }
     });
   }
 
+  void _openWakeAlertIfDue() {
+    if (_wakeAlertShown || !ref.read(rideAlertsProvider).wakeLadderLive) return;
+    _wakeAlertShown = true;
+    unawaited(showWakeAlert());
+  }
+
   static bool _wakeAlertShown = false;
+
+  /// Screens the app wants to open by itself, held back by a ringing alarm.
+  final List<Completer<void>> _alarmWaiters = [];
+
+  /// Returns once no alarm is ringing, at once if none is.
+  ///
+  /// NOTHING THE APP OPENS BY ITSELF MAY COVER THE WAKE ALERT, found 29 Dec
+  /// 2026. A push lands on top of whatever is showing, so an arrival reached
+  /// with the ladder still climbing took "I'm awake" off the screen while the
+  /// alarm got louder. Screen 4 had the same hole on a cold start mid-alarm.
+  /// The alert opens over everything; everything else waits for the answer.
+  ///
+  /// CALL IT LAST, directly before the push, with no await in between: a
+  /// ladder can go live during any await above it. Re-check [mounted] and the
+  /// ride afterwards, because the ride may have ended while it waited.
+  Future<void> _untilAlarmAnswered() async {
+    while (mounted && ref.read(rideAlertsProvider).wakeLadderLive) {
+      final waiter = Completer<void>();
+      _alarmWaiters.add(waiter);
+      await waiter.future;
+    }
+  }
+
+  void _releaseAlarmWaiters() {
+    final waiting = List.of(_alarmWaiters);
+    _alarmWaiters.clear();
+    for (final waiter in waiting) {
+      waiter.complete();
+    }
+  }
 
   /// Clears both alert latches.
   ///
@@ -282,6 +328,18 @@ mixin RideOrchestration<T extends ConsumerStatefulWidget> on ConsumerState<T> {
   static void resetAlertLatches() {
     _arrivalShown = false;
     _wakeAlertShown = false;
+  }
+
+  /// The line a ride arrives at [stationId] on, for the colour of the screen
+  /// that names it. Null when the ride or the station is not known.
+  String? _lineInto(
+    Journey? journey,
+    String stationId,
+    Map<String, Line> linesById,
+  ) {
+    if (journey == null) return null;
+    final at = journey.chain.indexWhere((s) => s.id == stationId);
+    return at < 1 ? null : routeStops(journey, linesById)[at - 1].lineId;
   }
 
   /// The wake alert, wired. The screen the whole product exists to put in front
@@ -301,7 +359,13 @@ mixin RideOrchestration<T extends ConsumerStatefulWidget> on ConsumerState<T> {
     if (!mounted) return;
     final live = ref.read(liveRideProvider).valueOrNull;
     final journey = ref.read(plannedJourneyProvider).journey;
-    if (live == null) return;
+    if (live == null) {
+      // Nothing was shown, so the latch must not say it was. It is cleared
+      // only when the ladder ends, and leaving it set would keep the alert
+      // away for the whole of this alarm.
+      _wakeAlertShown = false;
+      return;
+    }
 
     // "Thakurli passed 19:49": the rider's proof the app was awake while they
     // were not. Null before anything has been passed, which the screen expects.
@@ -314,38 +378,61 @@ mixin RideOrchestration<T extends ConsumerStatefulWidget> on ConsumerState<T> {
       lastPassed = '${journey.chain[reached].name} passed $hh:$mm';
     }
 
-    await Navigator.of(context).push<void>(
-      MaterialPageRoute(
-        builder: (routeContext) => Consumer(
-          builder: (context, ref, _) {
-            final alerts = ref.watch(rideAlertsProvider);
-            if (!alerts.wakeLadderLive) {
-              // Answered, by whatever route. Leave on the next frame: popping
-              // during a build is not allowed.
-              //
-              // pop(), NOT maybePop(). This screen wraps itself in
-              // PopScope(canPop: false) to refuse a half-asleep back press, and
-              // maybePop honours that refusal, so it would have been a no-op
-              // here: the alarm answered by an earphone tap or the notification
-              // would have left the rider staring at an alert screen for an
-              // alarm that had already stopped, with no way out. The refusal is
-              // aimed at the rider's back gesture, not at the ladder standing
-              // down.
-              WidgetsBinding.instance.addPostFrameCallback((_) {
-                if (routeContext.mounted) Navigator.of(routeContext).pop();
-              });
-            }
-            return WakeAlertScreen(
-              destinationName: stationName(live.destinationId),
-              lastPassedLine: lastPassed,
-              rung: alerts.wakeRung,
-              climbing: alerts.wakeClimbing,
-              onAcknowledge: service.ackWakeFromButton,
-            );
-          },
-        ),
+    late final MaterialPageRoute<void> route;
+    route = MaterialPageRoute(
+      builder: (routeContext) => Consumer(
+        builder: (context, ref, _) {
+          final alerts = ref.watch(rideAlertsProvider);
+          if (!alerts.wakeLadderLive) {
+            // Answered, by whatever route. Leave on the next frame: popping
+            // during a build is not allowed.
+            //
+            // pop(), NOT maybePop(). This screen wraps itself in
+            // PopScope(canPop: false) to refuse a half-asleep back press, and
+            // maybePop honours that refusal, so it would have been a no-op
+            // here: the alarm answered by an earphone tap or the notification
+            // would have left the rider staring at an alert screen for an
+            // alarm that had already stopped, with no way out. The refusal is
+            // aimed at the rider's back gesture, not at the ladder standing
+            // down.
+            //
+            // AND ONLY EVER THIS ROUTE, since 29 Dec 2026. A bare pop()
+            // takes the TOP route. This builder runs again for any alert
+            // event, so one that landed during the closing animation closed
+            // the ride screen underneath as well. `isCurrent` is false from
+            // the moment the pop begins, and a route covered by another one
+            // is removed by name, the same as Screens 4 and 5.
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (!routeContext.mounted) return;
+              final navigator = Navigator.of(routeContext);
+              if (route.isCurrent) {
+                navigator.pop();
+              } else if (route.isActive) {
+                navigator.removeRoute(route);
+              }
+            });
+          }
+          final wakeId = alerts.wakeStationId ?? live.destinationId;
+          return WakeAlertScreen(
+            // THE STATION THE LADDER RINGS FOR, which on a ride with a change
+            // is the interchange first. This said the destination until 30 Dec
+            // 2026, so at Kurla the voice said Kurla and the screen Chembur.
+            destinationName: stationName(wakeId),
+            lineId: _lineInto(
+              journey,
+              wakeId,
+              ref.watch(stationRepositoryProvider).valueOrNull?.linesById ??
+                  const {},
+            ),
+            lastPassedLine: lastPassed,
+            rung: alerts.wakeRung,
+            climbing: alerts.wakeClimbing,
+            onAcknowledge: service.ackWakeFromButton,
+          );
+        },
       ),
     );
+    await Navigator.of(context).push<void>(route);
   }
 
   void disposeOrchestration() {
@@ -353,6 +440,8 @@ mixin RideOrchestration<T extends ConsumerStatefulWidget> on ConsumerState<T> {
     // this screen, which is what stops an activity recreation from tearing the
     // bridge down and putting it back up.
     unawaited(_serviceEvents.cancel());
+    // Lets a held screen finish waiting. It finds the host gone and stops.
+    _releaseAlarmWaiters();
     _lifecycle?.dispose();
     _lifecycle = null;
   }
@@ -440,25 +529,18 @@ mixin RideOrchestration<T extends ConsumerStatefulWidget> on ConsumerState<T> {
   /// 9 Aug stale-origin bug fired the wake ladder thirty seconds into a ride.
   /// An empty chain refuses the corridor test, which sends the rider a
   /// notification instead of a ride. That is the safe direction.
-  List<Station> _plannedChain(InterruptedRide ride) {
-    final repo = ref.read(stationRepositoryProvider).valueOrNull;
-    if (repo == null) return const [];
-    try {
-      return repo.planner
-          .planAlong(
-            originId: ride.originId,
-            destinationId: ride.destinationId,
-            // The corridor test asks how far the phone is from the RAIL the
-            // ride was planned along, so it has to be the rail she chose. On
-            // the wrong corridor the distance is the gap between two lines,
-            // which is how a rider still on her train gets told she is off it.
-            routeChainIds: ride.routeChainIds,
-          )
-          .chain;
-    } catch (_) {
-      return const [];
-    }
-  }
+  ///
+  /// The corridor test asks how far the phone is from the RAIL the ride was
+  /// planned along, so it has to be the rail she chose. On the wrong corridor
+  /// the distance is the gap between two lines, which is how a rider still on
+  /// her train gets told she is off it.
+  List<Station> _plannedChain(InterruptedRide ride) =>
+      _planStored(
+        ride.originId,
+        ride.destinationId,
+        ride.routeChainIds,
+      )?.chain ??
+      const [];
 
   /// Rebuilds the pickers and route summary from the service store when the UI
   /// comes up with a ride already live. Android recreated the activity mid-ride
@@ -498,7 +580,7 @@ mixin RideOrchestration<T extends ConsumerStatefulWidget> on ConsumerState<T> {
     //
     // Safe to push from here: an arrival that already happened opens Screen 5
     // over the top through _watchForArrival, which is the same order a ride
-    // produces live, and a wake ladder outranks both by design.
+    // produces live, and both wait for a ringing alarm (_untilAlarmAnswered).
     //
     // Gated on the host, not on the platform. The debug screen shares this
     // mixin, and pushing Screen 4 over it would cover the bench that forces the
@@ -520,6 +602,7 @@ mixin RideOrchestration<T extends ConsumerStatefulWidget> on ConsumerState<T> {
       case WindDownChanged():
       case ToneCommanded():
       case VibrateCommanded():
+      case ArrivalEstimated():
       case RideProgressed():
       case DestinationReached():
       case AlightingAt():
@@ -669,6 +752,7 @@ mixin RideOrchestration<T extends ConsumerStatefulWidget> on ConsumerState<T> {
       // And a new fastest speed. Carrying the last ride's maximum into this one
       // is the same class of bug as inheriting its progress index.
       ref.read(rideSpeedProvider.notifier).reset();
+      ref.read(arrivalProvider.notifier).reset();
       // Liveness comes from the store, never from an assumption here.
       await ref.read(liveRideProvider.notifier).refresh();
     }
@@ -1182,7 +1266,23 @@ mixin RideOrchestration<T extends ConsumerStatefulWidget> on ConsumerState<T> {
   ///
   /// The DEBUG screen's own Start button deliberately still calls [start]
   /// directly, so a bench is never gated on permissions or earphones.
+  ///
+  /// EVERY CALLER FIRES THIS UNAWAITED, so an error that left it went nowhere:
+  /// no ride, no screen, no word. It now ends in the same sentence a refused
+  /// start does, unless the ride did begin and only the screen after it failed.
   Future<void> prepareAndStart(String destinationId) async {
+    try {
+      await _prepareAndStart(destinationId);
+    } catch (error, stackTrace) {
+      onOrchestrationLog('Ride start failed: $error');
+      CrashReporting.report(error, stackTrace);
+      if (mounted && ref.read(liveRideProvider).valueOrNull == null) {
+        _sayRideDidNotStart();
+      }
+    }
+  }
+
+  Future<void> _prepareAndStart(String destinationId) async {
     // THE RIDE TO WHERE YOU ALREADY ARE. JourneyPlanner refuses it (it throws
     // on origin == destination), so plannedJourneyProvider holds an error, and
     // [start] then returns silently on a null journey: the rider tapped and
@@ -1348,8 +1448,13 @@ mixin RideOrchestration<T extends ConsumerStatefulWidget> on ConsumerState<T> {
           // route itself watches is the only thing that redraws this screen.
           final settings =
               ref.watch(appSettingsProvider).valueOrNull ?? const AppSettings();
+          final linesById =
+              ref.watch(stationRepositoryProvider).valueOrNull?.linesById ??
+              const <String, Line>{};
           final screen = TravelModeScreen(
             journey: journey,
+            linesById: linesById,
+            corner: const LightSwitch(),
             // WATCHED, NOT READ OFF THE HOST. A setState on the host does
             // NOT rebuild a pushed route, so the old field only reached the
             // screen when some OTHER provider next emitted. See
@@ -1361,6 +1466,10 @@ mixin RideOrchestration<T extends ConsumerStatefulWidget> on ConsumerState<T> {
             },
             reachedIndex: live?.reachedIndex ?? -1,
             atStation: live?.atStation ?? false,
+            etaLine: switch (ref.watch(arrivalProvider)) {
+              final range? => arrivalWords(range),
+              null => null,
+            },
             wakeChoice: wakeChoice,
             crowdMode: settings.crowdMode,
             pulseIntervalSeconds: settings.pulseIntervalSeconds,
@@ -1380,7 +1489,12 @@ mixin RideOrchestration<T extends ConsumerStatefulWidget> on ConsumerState<T> {
             onOpenSpeed: resumesTravelModeScreen
                 ? () => Navigator.of(context).push(
                     MaterialPageRoute<void>(
-                      builder: (_) => const SpeedScreen(),
+                      builder: (_) => SpeedScreen(
+                        lineId: routeStops(
+                          journey,
+                          linesById,
+                        ).elementAtOrNull(live?.reachedIndex ?? 0)?.lineId,
+                      ),
                     ),
                   )
                 : null,
@@ -1422,6 +1536,12 @@ mixin RideOrchestration<T extends ConsumerStatefulWidget> on ConsumerState<T> {
         },
       ),
     );
+    if (ref.read(rideAlertsProvider).wakeLadderLive) {
+      await _untilAlarmAnswered();
+      if (!mounted || ref.read(liveRideProvider).valueOrNull == null) return;
+      // Two resumes during one alarm both wait here. One screen is enough.
+      if (_travelModeRoute?.isActive ?? false) return;
+    }
     _travelModeRoute = route;
     await Navigator.of(context).push<void>(route);
   }
@@ -1514,6 +1634,12 @@ mixin RideOrchestration<T extends ConsumerStatefulWidget> on ConsumerState<T> {
           final counting = alerts.windDownLive;
           return ArrivalScreen(
             destinationName: alightingAt,
+            lineId: _lineInto(
+              journey,
+              journey.destinationStationId,
+              ref.watch(stationRepositoryProvider).valueOrNull?.linesById ??
+                  const {},
+            ),
             summaryLine: summary,
             autoEndAt: alerts.windDownEndsAt,
             window: alerts.windDownWindow,
@@ -1547,6 +1673,8 @@ mixin RideOrchestration<T extends ConsumerStatefulWidget> on ConsumerState<T> {
         },
       ),
     );
+    await _untilAlarmAnswered();
+    if (!mounted || ref.read(liveRideProvider).valueOrNull == null) return;
     await Navigator.of(context).push<void>(route);
   }
 
@@ -1740,6 +1868,9 @@ mixin RideOrchestration<T extends ConsumerStatefulWidget> on ConsumerState<T> {
     );
   }
 
+  /// Made on the first "Hear it now", and kept: it holds one small player.
+  PulseOutput? _pulsePreview;
+
   Future<void> openSettings() async {
     await Navigator.of(context).push<void>(
       MaterialPageRoute(
@@ -1769,8 +1900,8 @@ mixin RideOrchestration<T extends ConsumerStatefulWidget> on ConsumerState<T> {
                 // ride-log share's problem message, and the same reason: the
                 // rider is on this screen because something is wrong, so
                 // silence reads as the app being broken too.
-                onNothingOpened: () => ScaffoldMessenger.of(context)
-                    .showSnackBar(
+                onNothingOpened: () =>
+                    ScaffoldMessenger.of(context).showSnackBar(
                       const SnackBar(
                         content: Text(
                           'This phone would not open that settings page. '
@@ -1816,6 +1947,24 @@ mixin RideOrchestration<T extends ConsumerStatefulWidget> on ConsumerState<T> {
               onLanguage: notifier.setLanguage,
               onVersionLongPress: debugDoor,
               onSendRideLog: () => sendRideLog(context),
+              lineId: ref.watch(mostRiddenLineProvider).valueOrNull,
+              onPreviewPulse: () => unawaited(
+                (_pulsePreview ??= PulseOutput(
+                  log: (_) {},
+                  interruptionFilter: SelfAudioInterruptionFilter(),
+                )).chime(),
+              ),
+              alarmPlaying: ref.watch(alarmTrialProvider),
+              // NOT DURING A RIDE. The trial moves the alarm volume and the
+              // audio session, and a live ladder owns both.
+              onTryAlarm: ref.watch(liveRideProvider).valueOrNull != null
+                  ? null
+                  : () {
+                      final trial = ref.read(alarmTrialProvider.notifier);
+                      ref.read(alarmTrialProvider)
+                          ? trial.stop()
+                          : trial.start();
+                    },
             );
           },
         ),

@@ -121,10 +121,13 @@ class RideProgress {
   /// far half as soon as the near one is reached.
   final Map<String, List<(double, double)>> walkCrossings;
 
-  /// How far past the rails, toward the far half, the rider must be before the
-  /// far half is theirs. Sits in the middle of the empty band the ride
-  /// measured (+1 to +58), so it is about 29 m clear of both clusters, against
-  /// fixes accurate to 14 m.
+  /// Where the boundary between the two halves lies, in metres from the rails.
+  /// Sits in the middle of the empty band the ride measured (+1 to +58), so it
+  /// is about 29 m clear of both clusters, against fixes accurate to 14 m.
+  ///
+  /// ONE PLACE ON THE GROUND, not a distance "past the rails". The curated
+  /// rails belong to one half's platforms, so the band is on the other half's
+  /// side whichever way the rider walks. See [_hasCrossedTo].
   static const walkCrossingBoundaryM = 30.0;
 
   /// The accuracy this one decision needs. [maxAccuracyM] admits 150 m fixes,
@@ -427,12 +430,22 @@ class RideProgress {
     // Which side "across" is, taken from the station nodes rather than stored,
     // so one line serves both directions: the rails are the same either way
     // and only the far half changes.
+    final near = chain[index - 1];
     final farSide = _sideOfRails(rails, far.lat, far.lng);
     if (farSide == 0) return true;
     final toward = farSide < 0 ? -1.0 : 1.0;
-    return (_sideOfRails(rails, lat, lng) - toward * walkCrossingBoundaryM) *
-            toward >=
-        0;
+
+    // THE BOUNDARY DOES NOT MOVE WITH THE DIRECTION OF THE WALK, corrected
+    // 29 Dec 2026. The rails run along one half's platforms, so the empty band
+    // is on the side of the OTHER half, the one whose node is further from
+    // them. Mirroring it with [toward] put the Dadar Western to Dadar Central
+    // boundary at -30, inside the measured Central cluster, and a rider
+    // standing between there and the rails never heard "take the Central
+    // train".
+    final nearSide = _sideOfRails(rails, near.lat, near.lng);
+    final outer = nearSide.abs() > farSide.abs() ? nearSide : farSide;
+    final boundary = outer < 0 ? -walkCrossingBoundaryM : walkCrossingBoundaryM;
+    return (_sideOfRails(rails, lat, lng) - boundary) * toward >= 0;
   }
 
   /// Signed distance in metres from the rails, positive to the left of the

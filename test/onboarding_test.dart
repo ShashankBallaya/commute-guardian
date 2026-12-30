@@ -25,6 +25,17 @@ import 'support/fake_ride_service_client.dart';
 /// background-location screen exists because Android will not grant it from a
 /// dialog.
 void main() {
+  // Reduced motion: the rider's dot breathes for as long as it is on screen, so
+  // pumpAndSettle would never find a quiet frame.
+  setUp(() {
+    final dispatcher =
+        TestWidgetsFlutterBinding.ensureInitialized().platformDispatcher;
+    dispatcher.accessibilityFeaturesTestValue = const FakeAccessibilityFeatures(
+      disableAnimations: true,
+    );
+    addTearDown(dispatcher.clearAccessibilityFeaturesTestValue);
+  });
+
   _entryGateTests();
 
   Future<(FakePermissions, List<String>)> pump(

@@ -49,7 +49,11 @@ String chimeHelperBody(String code) {
 /// "can still fail" test must run the REAL predicate.
 ({int stampAt, int activateAt}) stampOrderIn(String code, String signature) {
   final start = code.indexOf(signature);
-  expect(start, greaterThan(-1), reason: '$signature has moved or been renamed');
+  expect(
+    start,
+    greaterThan(-1),
+    reason: '$signature has moved or been renamed',
+  );
   final body = code.substring(start, code.indexOf('\n  }', start));
   return (
     stampAt: body.indexOf('noteOwnAudioStarted('),
@@ -78,7 +82,8 @@ void main() {
       expect(
         calls,
         hasLength(1),
-        reason: 'every chime must go through the session helper; a raw '
+        reason:
+            'every chime must go through the session helper; a raw '
             'output.chime() is the 14 Aug bug coming back',
       );
 
@@ -117,12 +122,18 @@ void main() {
           greaterThan(-1),
           reason: '$name never stamps at all',
         );
-        expect(order.activateAt, greaterThan(-1), reason: '$name never asks '
-            'for the session, so this guard is watching the wrong method');
+        expect(
+          order.activateAt,
+          greaterThan(-1),
+          reason:
+              '$name never asks '
+              'for the session, so this guard is watching the wrong method',
+        );
         expect(
           order.stampAt,
           lessThan(order.activateAt),
-          reason: 'the interruption window must open BEFORE the line that can '
+          reason:
+              'the interruption window must open BEFORE the line that can '
               'raise an interruption',
         );
       });
@@ -150,8 +161,13 @@ void main() {
         stampAfterActivate,
         'Future<void> _chimeThroughSession(',
       );
-      expect(order.stampAt, greaterThan(-1), reason: 'the fixture must stamp, '
-          'or it proves presence rather than order');
+      expect(
+        order.stampAt,
+        greaterThan(-1),
+        reason:
+            'the fixture must stamp, '
+            'or it proves presence rather than order',
+      );
       expect(order.activateAt, greaterThan(-1));
       expect(order.stampAt, greaterThan(order.activateAt));
     });
@@ -163,10 +179,7 @@ void main() {
     await output.chime();
   }
 ''';
-      final order = stampOrderIn(
-        noStamp,
-        'Future<void> _chimeThroughSession(',
-      );
+      final order = stampOrderIn(noStamp, 'Future<void> _chimeThroughSession(');
       expect(order.stampAt, -1);
     });
 
@@ -186,7 +199,8 @@ void main() {
       expect(
         body,
         contains('_pendingPulses--'),
-        reason: 'a counter that only climbs wedges the session open for the '
+        reason:
+            'a counter that only climbs wedges the session open for the '
             'rest of the ride',
       );
       expect(
@@ -230,7 +244,8 @@ void main() {
       expect(
         releaseMethodBody(serviceCode()),
         contains('audioSessionIsIdle('),
-        reason: 'the rule lives in audio_session_idle.dart so it can have a '
+        reason:
+            'the rule lives in audio_session_idle.dart so it can have a '
             'real test; a hand-written condition here is untested by '
             'construction',
       );
@@ -251,7 +266,8 @@ void main() {
       expect(
         serviceCode(),
         contains('announcerBusy: _pendingSpeaks > 0 || _pendingClips > 0'),
-        reason: 'adding _pendingPulses here would let a chime suppress the '
+        reason:
+            'adding _pendingPulses here would let a chime suppress the '
             'next chime',
       );
     });

@@ -1,428 +1,385 @@
-import 'dart:ui' as ui;
-
 import 'package:flutter/material.dart';
 
 import '../data/station_repository.dart';
+import '../state/journey_providers.dart';
+import '../theme/motion.dart';
 import '../theme/palette.dart';
 import '../theme/type_scale.dart';
+import 'position_dot.dart';
+import 'pressable.dart';
+import 'station_name.dart';
+import 'settle_size.dart';
 
-/// Five stations of the rider's own line, with the rider in the middle.
+/// The rider's own line, running down the top of Home, with the rider on it.
 ///
-/// TRIAL, added 25 Aug 2026 to answer a question with the phone rather than an
-/// argument: does a small live strip make Screen 1's empty top worth having, or
-/// does the screen need a commissioned network map?
+/// Five stations and not the network: 127 stations across 124 km leave about
+/// 21 px a stop and no label fits. Five names do fit, so the thing stops being
+/// a picture and starts being information.
 ///
-/// WHY FIVE STATIONS AND NOT THE NETWORK. The owner asked for a Mumbai line map
-/// in that space, and a session spent generating one settled that an algorithm
-/// cannot produce a diagram anybody wants: 127 stations across 124 km leaves
-/// about 21 px a stop, no label fits, and the south Mumbai cluster needs
-/// deliberate distortion that only a designer supplies. Then he described what
-/// he actually wanted, which turned out to be much smaller: opening the app and
-/// seeing where you are, two stations either side. That is one ordered list out
-/// of the station data. Nothing to draw, nothing to hand-author, nothing to
-/// maintain when `build_stations.py` regenerates, and at five stations the
-/// NAMES FIT, so the thing stops being a picture and starts being information.
+/// NO DIRECTION, DECIDED. On Home the rider has not picked a destination, so
+/// the app does not know which way they face. The line is drawn AS IT LIES and
+/// claims no heading.
 ///
-/// NO DIRECTION, DECIDED. On Screen 1 the rider has not picked a destination,
-/// so the app does not know which way they face: at Dadar, "two ahead" is
-/// Matunga and Sion towards Kalyan or Parel and Currey Road towards CSMT, same
-/// station, opposite answers. So the strip shows the line AS IT LIES and claims
-/// no heading. It is orientation, not navigation. Guessing would be guessing at
-/// the moment the app knows least, and a strip pointing the wrong way at 6 AM
-/// is worse than one pointing nowhere.
-///
-/// NOT INTERACTIVE. Nothing here starts a ride. The cards below do that, and a
-/// 10 px dot is a worse way to pick a destination than a list with a search box.
-class LineStrip extends StatefulWidget {
-  const LineStrip({super.key, required this.window, this.located = true});
+/// THE WHOLE STATION BLOCK IS THE GPS RETRY. One 8 second fix at launch is a
+/// coin flip indoors on an old phone, so a miss must never read as a final
+/// verdict. It carries the key `status_chip` because it does the job the old
+/// chip did: it says what the app knows about where the rider is.
+class HomeLine extends StatelessWidget {
+  const HomeLine({
+    super.key,
+    required this.window,
+    required this.state,
+    required this.stationName,
+    required this.onRetry,
+    required this.width,
+    required this.topInset,
+    required this.room,
+  });
 
-  /// The stations to draw, and which of them the rider is at.
-  final LineWindow window;
+  final LineWindow? window;
+  final GpsState state;
+  final String? stationName;
+  final VoidCallback onRetry;
 
-  /// False while the fix is still landing, or when location is unavailable.
-  ///
-  /// The strip STAYS DRAWN and simply claims no position: the dot is the only
-  /// thing that asserts where the rider is, and an assertion without a fix
-  /// behind it is the one thing this screen must not make. Hiding the strip
-  /// instead would mean a block of the screen appearing a few seconds after
-  /// every cold launch, which moves the cards under a reaching thumb.
-  /// [StatusChip] owns saying so in words.
-  final bool located;
+  /// Given rather than measured: this sits inside [FillOrScroll], whose
+  /// intrinsic pass a LayoutBuilder cannot answer.
+  final double width;
 
-  /// HORIZONTAL WITH ALTERNATING LABELS, at the owner's call, 25 Aug 2026,
-  /// after seeing the vertical one on the 3T.
-  ///
-  /// Horizontal costs height: about half the vertical strip's, so more of
-  /// Screen 1's empty top stays empty. It also cuts each name to about 75 dp of
-  /// its own, which is where ALTERNATING earns its place: a name above the rail
-  /// cannot collide with the two beside it below the rail, so each one may run
-  /// nearly two slots wide. That is the difference between "Seawoods Darave"
-  /// reading and ellipsizing. The median station name is 8 characters and only
-  /// 14 of 127 run past 12.
-  static const height = 140.0;
+  /// The status bar. The line runs up behind it, off the top of the phone.
+  final double topInset;
 
-  /// The rail's own line, measured from the top of [height]. Labels hang above
-  /// and below it.
-  static const railY = 66.0;
+  /// How tall the drawing may be before it pushes the rows under it off the
+  /// screen. It gives up stations rather than do that.
+  final double room;
 
-  /// Even index below the rail, odd above.
-  ///
-  /// Even rather than odd so the RIDER is always below: the window puts them at
-  /// index 2, and at a terminus it slides them to 0 or 4, all even. Their name
-  /// therefore never jumps sides as they travel, which a strip that alternates
-  /// by parity of position would do at every station.
-  static bool isBelow(int index) => index.isEven;
-
-  @override
-  State<LineStrip> createState() => _LineStripState();
-}
-
-class _LineStripState extends State<LineStrip>
-    with SingleTickerProviderStateMixin {
-  /// THE GLOW BREATHES, at the owner's call.
-  ///
-  /// I argued against a permanent pulse: Screen 1 is opened several times a
-  /// day, and the animation framework's own rule is to reduce or remove motion
-  /// at that frequency. His answer is that this is the one live thing on the
-  /// screen and it should look alive, and on a pre-ride screen the rider is
-  /// looking AT the screen rather than through it. Both are true, so the
-  /// compromise is in the numbers: slow (1.8 s), shallow, only the HALO moves,
-  /// and it stops dead under reduced motion.
-  late final AnimationController _glow = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 1800),
-  );
-
-  @override
-  void initState() {
-    super.initState();
-    _glow.repeat(reverse: true);
-  }
-
-  @override
-  void dispose() {
-    _glow.dispose();
-    super.dispose();
-  }
+  static const railX = 35.0;
+  static const textX = 64.0;
 
   @override
   Widget build(BuildContext context) {
-    final stations = widget.window.stationNames;
-    if (stations.length < 2) return const SizedBox.shrink();
-
-    final current = widget.window.currentIndex;
-    final reduced = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
-    if (reduced && _glow.isAnimating) {
-      _glow.stop();
-    } else if (!reduced && !_glow.isAnimating) {
-      _glow.repeat(reverse: true);
+    final still = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    _Layout? fits;
+    for (final side in [2, 1, 0]) {
+      fits = _Layout.of(context, this, side);
+      if (fits.height <= room) break;
     }
-
-    return SizedBox(
-      height: LineStrip.height,
-      // THE WINDOW CROSSFADES WHEN THE RIDER MOVES A STATION, 27 Aug 2026.
-      //
-      // Before this, five labels and the dot swapped between one frame and the
-      // next. The swap is RARE (a station is minutes apart, not seconds) and
-      // it is a real change of information, which is the case the animation
-      // rule actually allows: this is not decoration on a repeated action, it
-      // is the one moment the strip has something new to say.
-      //
-      // 200 ms, and the band is the argument. Under about 150 ms a crossfade
-      // reads as the same instant swap with a smear on it; over about 300 ms
-      // the two sets of names are legibly on screen together and it reads as a
-      // glitch rather than a change. 200 sits in the middle and is the same
-      // number the rest of this app uses for a state change.
-      //
-      // KEYED ON WHAT IS DRAWN, not on the rider's station id. `located`
-      // belongs in the key because losing a fix redraws the dot, and the names
-      // belong in it because a through-service splice can change the whole
-      // window without the middle station moving.
-      child: AnimatedSwitcher(
-        duration: reduced ? Duration.zero : const Duration(milliseconds: 200),
-        // The outgoing window fades on the same curve as the incoming one, so
-        // neither set of names is ever the brighter of the two.
-        switchInCurve: Curves.easeInOut,
-        switchOutCurve: Curves.easeInOut,
-        child: KeyedSubtree(
-          key: ValueKey(
-            '${stations.join('|')}#$current'
-            '#${widget.located}'
-            '#${widget.window.continuesBefore}${widget.window.continuesAfter}',
+    final layout = fits!;
+    // AnimatedSize, so arriving at a longer name slides the rows instead of
+    // jumping them under a reaching thumb.
+    return SettleSize(
+      alignment: Alignment.topCenter,
+      child: SizedBox(
+        width: width,
+        height: layout.height,
+        // Fades when the rider moves a station, which is minutes apart and the
+        // one moment this has something new to say. KEYED ON WHAT IS DRAWN, so
+        // an unrelated rebuild never blinks it.
+        child: AnimatedSwitcher(
+          duration: still ? Duration.zero : Motion.enter,
+          reverseDuration: still ? Duration.zero : Motion.exit,
+          switchInCurve: Motion.easeOut,
+          switchOutCurve: Motion.easeOutReversed,
+          child: KeyedSubtree(
+            key: ValueKey(layout.identity),
+            child: _draw(context, layout),
           ),
-          child: _window(stations, current, reduced),
         ),
       ),
     );
   }
 
-  /// One window's worth of strip: rail, halo, dots and labels.
-  ///
-  /// Split out of [build] so [AnimatedSwitcher] has a whole subtree to swap.
-  Widget _window(List<String> stations, int current, bool reduced) {
-    return
-    // LayoutBuilder is safe here despite FillOrScroll's IntrinsicHeight: the
-    // SizedBox above answers a height intrinsic from its own fixed value and
-    // never asks its child, so the builder is not queried for one.
-    LayoutBuilder(
-      builder: (context, constraints) {
-        final width = constraints.maxWidth;
-        final slot = width / stations.length;
-        // Nearly two slots, because the neighbours are on the other side of
-        // the rail and cannot be run into. Held just under 2 so two labels on
-        // the SAME side, which are two slots apart, still keep a gap.
-        final labelWidth = slot * 1.9;
-
-        return Stack(
-          clipBehavior: Clip.none,
-          children: [
-            // THE HALO IS ITS OWN LAYER, UNDER THE RAIL.
-            //
-            // It is the only thing on this widget that moves, and it is about
-            // 26 px across. Painting it inside the rail's own painter meant
-            // the rail, five dots and the gradient were all rebuilt sixty
-            // times a second for it, and without a boundary that repaint
-            // could reach the rest of Screen 1. Split and bounded, the moving
-            // part costs one small layer and the static part is painted once.
-            Positioned.fill(
-              child: RepaintBoundary(
-                child: AnimatedBuilder(
-                  animation: _glow,
-                  builder: (context, _) => CustomPaint(
-                    painter: _GlowPainter(
-                      stops: stations.length,
-                      current: current,
-                      located: widget.located,
-                      railY: LineStrip.railY,
-                      breath: reduced ? 0.5 : _glow.value,
-                    ),
+  Widget _draw(BuildContext context, _Layout layout) {
+    final palette = context.palette;
+    final color = palette.line(layout.window?.lineId);
+    final located = state == GpsState.located;
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        Positioned.fill(
+          child: CustomPaint(
+            painter: _LinePainter(layout, color, palette.ground),
+          ),
+        ),
+        for (final (i, y) in layout.stops.indexed)
+          if (i != layout.current)
+            Positioned(
+              left: textX,
+              right: 22,
+              top: y - layout.gap / 2,
+              height: layout.gap,
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  layout.window!.stationNames[i],
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: TypeScale.stop,
+                    fontWeight: FontWeight.w600,
+                    color: palette.textSoft,
                   ),
                 ),
               ),
             ),
-            Positioned.fill(
-              child: CustomPaint(
-                painter: _RailPainter(
-                  stops: stations.length,
-                  current: current,
-                  located: widget.located,
-                  railY: LineStrip.railY,
-                  continuesBefore: widget.window.continuesBefore,
-                  continuesAfter: widget.window.continuesAfter,
-                ),
-              ),
+        Positioned(
+          left: railX - 19,
+          top: layout.here - 19,
+          child: located
+              ? PositionDot(color: color)
+              : _HollowDot(color: color, live: state == GpsState.locating),
+        ),
+        Positioned(
+          left: textX,
+          right: 22,
+          top: layout.blockTop,
+          height: layout.blockHeight,
+          child: Semantics(
+            button: true,
+            hint: 'Finds your station again',
+            child: Pressable(
+              key: const Key('status_chip'),
+              onTap: onRetry,
+              child: _Words(layout: layout, color: color, state: state),
             ),
-            for (final (i, name) in stations.indexed)
-              _positionedLabel(
-                index: i,
-                name: name,
-                current: current,
-                slot: slot,
-                width: width,
-                labelWidth: labelWidth,
-              ),
-          ],
-        );
-      },
+          ),
+        ),
+      ],
     );
-  }
-
-  Widget _positionedLabel({
-    required int index,
-    required String name,
-    required int current,
-    required double slot,
-    required double width,
-    required double labelWidth,
-  }) {
-    final centre = slot / 2 + slot * index;
-    // Clamped so the first and last names stay inside the screen instead of
-    // running under the padding. They shift off their dot rather than clip.
-    var left = centre - labelWidth / 2;
-    if (left < 0) left = 0;
-    if (left + labelWidth > width) left = width - labelWidth;
-
-    final below = LineStrip.isBelow(index);
-    final label = _Label(
-      name: name,
-      // OPACITY FALLS OFF WITH DISTANCE, NOT WITH DIRECTION. He asked for the
-      // station behind to be fainter and the one ahead a little stronger. On
-      // Screen 1 there is no behind or ahead: no destination is picked, so the
-      // app does not know which way he faces. Distance from the rider gives the
-      // same shape of emphasis and claims nothing the app cannot know.
-      distance: (index - current).abs(),
-      isCurrent: index == current && widget.located,
-      alignBottom: !below,
-    );
-
-    return below
-        ? Positioned(
-            left: left,
-            width: labelWidth,
-            top: LineStrip.railY + 14,
-            bottom: 0,
-            child: label,
-          )
-        : Positioned(
-            left: left,
-            width: labelWidth,
-            top: 0,
-            height: LineStrip.railY - 14,
-            child: label,
-          );
   }
 }
 
-class _Label extends StatelessWidget {
-  const _Label({
-    required this.name,
-    required this.distance,
-    required this.isCurrent,
-    required this.alignBottom,
+class _Words extends StatelessWidget {
+  const _Words({
+    required this.layout,
+    required this.color,
+    required this.state,
   });
 
-  final String name;
-  final int distance;
-  final bool isCurrent;
-
-  /// Labels above the rail sit ON it, so they grow upward; labels below grow
-  /// downward. Either way the gap to the rail stays the same, which is what
-  /// keeps a two-line name from looking further away than a one-line one.
-  final bool alignBottom;
+  final _Layout layout;
+  final Color color;
+  final GpsState state;
 
   @override
   Widget build(BuildContext context) {
-    final opacity = switch (distance) {
-      0 => 1.0,
-      1 => 0.52,
-      _ => 0.26,
-    };
-    return Align(
-      alignment: alignBottom ? Alignment.bottomCenter : Alignment.topCenter,
-      child: Text(
-        name,
-        textAlign: TextAlign.center,
-        // The rider's own station gets two lines because it is the one name
-        // worth reading in full. The context stations get one and ellipsize.
-        maxLines: isCurrent ? 2 : 1,
-        overflow: TextOverflow.ellipsis,
-        style: TextStyle(
-          // The rider's own station is the anchor of the whole strip, so it
-          // carries both the size and the weight. Everything else on the rail
-          // is context and stays at caption, which is what makes the eye land
-          // here first. Stops short of `display`: this is orientation, and the
-          // white CTA below is still the only thing on Screen 1 that acts.
-          fontSize: isCurrent ? TypeScale.title : TypeScale.caption,
-          fontWeight: isCurrent ? FontWeight.w600 : FontWeight.w400,
-          height: 1.15,
-          color: isCurrent ? Palette.text : Palette.textDim(opacity),
+    final palette = context.palette;
+    final quiet = TextStyle(
+      fontSize: TypeScale.body,
+      height: 1.25,
+      fontWeight: FontWeight.w600,
+      color: palette.textSoft,
+    );
+    if (state != GpsState.located) {
+      return Align(
+        alignment: Alignment.centerLeft,
+        child: Text(
+          state == GpsState.locating
+              ? 'Locating...'
+              : 'Location unavailable. Tap to retry',
+          style: quiet,
         ),
-      ),
+      );
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SizedBox(
+          height: layout.labelHeight,
+          child: Text("You're near:", maxLines: 1, style: quiet),
+        ),
+        Text(
+          layout.name!,
+          maxLines: layout.nameFit.lines,
+          overflow: TextOverflow.ellipsis,
+          style: layout.nameFit.style.copyWith(color: color),
+        ),
+      ],
     );
   }
 }
 
-/// The locked motif on its side: dim dots on a hairline, one live green dot
-/// with a halo that breathes.
-///
-/// Painted rather than composed because the rail is one continuous line behind
-/// the dots, and a Row of Containers cannot draw that without seams.
-class _RailPainter extends CustomPainter {
-  const _RailPainter({
+/// No position to claim: a ring, never a dot.
+class _HollowDot extends StatelessWidget {
+  const _HollowDot({required this.color, required this.live});
+
+  final Color color;
+  final bool live;
+
+  @override
+  Widget build(BuildContext context) => SizedBox.square(
+    dimension: 38,
+    child: Center(
+      child: Container(
+        width: 20,
+        height: 20,
+        decoration: BoxDecoration(
+          color: context.palette.ground,
+          shape: BoxShape.circle,
+          border: Border.all(
+            color: live ? color : context.palette.textFaint,
+            width: 4,
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+/// Where everything on the line sits, worked out once.
+class _Layout {
+  _Layout._({
+    required this.window,
     required this.stops,
     required this.current,
-    required this.located,
-    required this.railY,
-    required this.continuesBefore,
-    required this.continuesAfter,
+    required this.here,
+    required this.gap,
+    required this.blockTop,
+    required this.blockHeight,
+    required this.labelHeight,
+    required this.name,
+    required this.nameFit,
+    required this.height,
+    required this.state,
   });
 
-  final int stops;
+  factory _Layout.of(BuildContext context, HomeLine line, int side) {
+    final scaler = MediaQuery.textScalerOf(context);
+    double scaled(double size) => scaler.scale(size);
+    final located = line.state == GpsState.located;
+    final window = located ? line.window?.near(side) : null;
+    final name = located ? line.stationName ?? '' : null;
+    final textWidth = line.width - HomeLine.textX - 22;
+    final fit = StationFit.of(
+      context,
+      name ?? '',
+      width: textWidth,
+      largest: TypeScale.station,
+    );
+
+    final gap = (scaled(TypeScale.stop) * 1.35 + 21).clamp(46.0, 90.0);
+    final label = scaled(TypeScale.body) * 1.25 + 2;
+    final current = window?.currentIndex ?? 0;
+    final before = window == null ? 0 : current;
+    final after = window == null ? 0 : window.stationNames.length - current - 1;
+    // The header icons sit in the first 60.
+    var y = line.topInset + 80;
+    final stops = <double>[];
+    for (var i = 0; i < before; i++) {
+      stops.add(y);
+      y += gap;
+    }
+    final blockTop = before == 0 ? y - 22 : y - gap / 2 + 4;
+    final double here;
+    final double blockHeight;
+    if (located) {
+      // Level with the middle of the name's first line.
+      here = blockTop + label + fit.lineHeight * 0.52;
+      blockHeight = label + fit.height;
+    } else {
+      final lines = line.state == GpsState.locating ? 1 : 2;
+      blockHeight = (scaled(TypeScale.body) * 1.25 * lines + 8).clamp(
+        56.0,
+        160.0,
+      );
+      here = blockTop + blockHeight / 2;
+    }
+    if (window != null) stops.add(here);
+    y = blockTop + blockHeight + gap / 2 + 4;
+    for (var i = 0; i < after; i++) {
+      stops.add(y);
+      y += gap;
+    }
+    final last = stops.isEmpty || after == 0
+        ? blockTop + blockHeight
+        : stops.last;
+    final turns = window?.continuesAfter ?? true;
+    return _Layout._(
+      window: window,
+      stops: stops,
+      current: window == null ? -1 : current,
+      here: here,
+      gap: gap,
+      blockTop: blockTop,
+      blockHeight: blockHeight,
+      labelHeight: label,
+      name: name,
+      nameFit: fit,
+      height: last + (turns ? 56 : 24),
+      state: line.state,
+    );
+  }
+
+  final LineWindow? window;
+  final List<double> stops;
   final int current;
-  final bool located;
-  final double railY;
-  final bool continuesBefore;
-  final bool continuesAfter;
+  final double here;
+  final double gap;
+  final double blockTop;
+  final double blockHeight;
+  final double labelHeight;
+  final String? name;
+  final StationFit nameFit;
+  final double height;
+  final GpsState state;
+
+  bool get startsHere => !(window?.continuesBefore ?? true);
+  bool get turns => window?.continuesAfter ?? true;
+
+  String get identity =>
+      '${window?.stationNames.join('|')}#$current#$state#$name'
+      '#$startsHere$turns';
+}
+
+class _LinePainter extends CustomPainter {
+  const _LinePainter(this.layout, this.color, this.ground);
+
+  final _Layout layout;
+  final Color color;
+  final Color ground;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final slot = size.width / stops;
-    final firstX = slot / 2;
-    final lastX = size.width - slot / 2;
-
-    // ONE UNBROKEN STROKE, FADING WHERE THE LINE CARRIES ON.
-    //
-    // It used to run dot to dot and stop, on the reasoning that drawing to the
-    // edges would promise stations the strip is not showing. A fade makes that
-    // promise honestly: the line does go on, and this is a window onto it. What
-    // a fade must NOT do is invent line at a real terminus, so the two ends are
-    // drawn independently: transparent at the edge where the line continues,
-    // full strength right up to the last dot where it does not.
-    final rail = Palette.textDim(0.16);
-    final left = continuesBefore ? 0.0 : firstX;
-    final right = continuesAfter ? size.width : lastX;
-    canvas.drawLine(
-      Offset(left, railY),
-      Offset(right, railY),
+    const x = HomeLine.railX;
+    final stops = layout.stops;
+    final path = Path()..moveTo(x, layout.startsHere ? stops.first : 0);
+    if (layout.turns) {
+      // Down, then round the corner and off the right edge: the line goes on,
+      // and this is a window onto it.
+      final y = size.height - 2;
+      path
+        ..lineTo(x, y - 44)
+        ..quadraticBezierTo(x, y, x + 44, y)
+        ..lineTo(size.width, y);
+    } else {
+      path.lineTo(x, stops.last);
+    }
+    canvas.drawPath(
+      path,
       Paint()
-        ..strokeWidth = 1.5
-        ..strokeCap = StrokeCap.round
-        ..shader = ui.Gradient.linear(
-          Offset(left, railY),
-          Offset(right, railY),
-          [
-            continuesBefore ? rail.withValues(alpha: 0) : rail,
-            rail,
-            rail,
-            continuesAfter ? rail.withValues(alpha: 0) : rail,
-          ],
-          [
-            0,
-            // The fade is spent by the time it reaches the first dot, so the
-            // stations themselves always sit on a rail at full strength.
-            continuesBefore ? (firstX - left) / (right - left) : 0,
-            continuesAfter ? (lastX - left) / (right - left) : 1,
-            1,
-          ],
-        ),
+        ..color = color
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 4,
     );
-
-    for (var i = 0; i < stops; i++) {
-      final x = firstX + slot * i;
-      if (i == current && located) {
-        // The dot itself never moves. A live dot that changes size makes the
-        // rail look like it is breathing too, and the rail is not alive.
-        canvas.drawCircle(
-          Offset(x, railY),
-          6,
-          Paint()..color = Palette.dotGreen,
-        );
-      } else {
-        // Hollow, so a dim dot never reads as a second live one.
-        canvas.drawCircle(
-          Offset(x, railY),
-          3.5,
-          Paint()..color = Palette.ground,
-        );
-        canvas.drawCircle(
-          Offset(x, railY),
-          3.5,
+    for (final (i, y) in stops.indexed) {
+      if (i == layout.current) continue;
+      canvas
+        ..drawCircle(Offset(x, y), 5, Paint()..color = ground)
+        ..drawCircle(
+          Offset(x, y),
+          5,
           Paint()
-            ..color = Palette.textDim(0.28)
+            ..color = color
             ..style = PaintingStyle.stroke
-            ..strokeWidth = 1.5,
+            ..strokeWidth = 2.5,
         );
-      }
     }
   }
 
   @override
-  bool shouldRepaint(_RailPainter old) =>
-      old.stops != stops ||
-      old.current != current ||
-      old.located != located ||
-      old.continuesBefore != continuesBefore ||
-      old.continuesAfter != continuesAfter;
+  bool shouldRepaint(_LinePainter old) =>
+      old.color != color ||
+      old.ground != ground ||
+      old.layout.identity != layout.identity ||
+      old.layout.height != layout.height;
 }
 
 /// The five stations to draw and where the rider sits among them.
@@ -433,6 +390,7 @@ class LineWindow {
   const LineWindow({
     required this.stationNames,
     required this.currentIndex,
+    this.lineId,
     this.continuesBefore = false,
     this.continuesAfter = false,
   });
@@ -445,12 +403,29 @@ class LineWindow {
   /// the rider sits at the top and sees four ahead.
   final int currentIndex;
 
+  /// The line drawn, which decides its colour.
+  final String? lineId;
+
   /// Whether the line carries on past the first station shown, and past the
-  /// last. FALSE AT A REAL TERMINUS, and the difference is drawn: the rail
-  /// fades out where there is more line, and stops cleanly where there is not.
-  /// Fading at CSMT would promise a stretch of Mumbai that does not exist.
+  /// last. FALSE AT A REAL TERMINUS, and the difference is drawn: the line
+  /// runs off the screen where there is more of it, and stops where there is not.
+  /// Running on at CSMT would promise a stretch of Mumbai that does not exist.
   final bool continuesBefore;
   final bool continuesAfter;
+
+  /// The same place with at most [side] stations either way, for a phone with
+  /// no room for five.
+  LineWindow near(int side) {
+    final from = (currentIndex - side).clamp(0, stationNames.length);
+    final to = (currentIndex + side + 1).clamp(0, stationNames.length);
+    return LineWindow(
+      stationNames: stationNames.sublist(from, to),
+      currentIndex: currentIndex - from,
+      lineId: lineId,
+      continuesBefore: continuesBefore || from > 0,
+      continuesAfter: continuesAfter || to < stationNames.length,
+    );
+  }
 
   /// How many stations the strip shows, and it is an odd number so the rider
   /// can sit in the middle.
@@ -558,16 +533,15 @@ class LineWindow {
   /// The strip has to pick one, and picking wrong is cheap here in a way it
   /// never is on the ride path: nothing is announced, nothing is planned, and
   /// the rider's own station is right in the middle either way. So the rule is
-  /// the simplest one that cannot wobble between launches: the lines are sorted
-  /// by id and the first is used. Deterministic beats clever, and if this ever
-  /// deserves better the answer is the rider's own history, not a heuristic.
+  /// one that cannot wobble between launches: the busiest line first (Central,
+  /// then Western), and by id after that. Andheri is a Western station with a
+  /// Harbour service, and drawing it green would look wrong to anyone who
+  /// stands there. If this ever deserves better the answer is the rider's own
+  /// history, not a cleverer rule.
   static LineWindow? around(StationRepository? repo, String? stationId) {
     if (repo == null || stationId == null) return null;
 
-    final lineIds = [
-      for (final line in repo.linesById.values)
-        if (line.stationIds.contains(stationId)) line.id,
-    ]..sort();
+    final lineIds = linesThrough(repo, stationId);
     if (lineIds.isEmpty) return null;
 
     final (ids, openStart, openEnd) = _corridor(repo, lineIds.first);
@@ -580,6 +554,7 @@ class LineWindow {
       return LineWindow(
         stationNames: [for (final id in ids) repo.stationsById[id]!.name],
         currentIndex: at,
+        lineId: lineIds.first,
         continuesBefore: openStart,
         continuesAfter: openEnd,
       );
@@ -597,54 +572,26 @@ class LineWindow {
           repo.stationsById[id]!.name,
       ],
       currentIndex: at - start,
+      lineId: lineIds.first,
       continuesBefore: start > 0 || openStart,
       continuesAfter: start + size < ids.length || openEnd,
     );
   }
-}
 
-/// The live dot's halo, and nothing else.
-///
-/// Separate from [_RailPainter] so the sixty-frames-a-second repaint covers one
-/// small circle instead of the whole rail. Painted UNDER the rail layer, which
-/// is why the hairline reads across it: a halo drawn over the line would make
-/// the rail look broken at the one station that matters.
-class _GlowPainter extends CustomPainter {
-  const _GlowPainter({
-    required this.stops,
-    required this.current,
-    required this.located,
-    required this.railY,
-    required this.breath,
-  });
+  /// The lines [stationId] is on, busiest first.
+  static List<String> linesThrough(StationRepository repo, String stationId) =>
+      [
+        for (final line in repo.linesById.values)
+          if (line.stationIds.contains(stationId)) line.id,
+      ]..sort(_busiestFirst);
 
-  final int stops;
-  final int current;
-  final bool located;
-  final double railY;
-
-  /// 0 to 1, the halo's position in its own slow travel.
-  final double breath;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    if (!located) return;
-    final slot = size.width / stops;
-    final x = slot / 2 + slot * current;
-    // easeInOut, because the ends of a linear travel are where a pulse looks
-    // like it is hesitating rather than breathing.
-    final t = Curves.easeInOut.transform(breath);
-    canvas.drawCircle(
-      Offset(x, railY),
-      9.5 + 3.5 * t,
-      Paint()..color = Palette.greenSoft.withValues(alpha: 0.32 - 0.14 * t),
-    );
+  static int _busiestFirst(String a, String b) {
+    int rank(String id) => id.startsWith('central')
+        ? 0
+        : id.startsWith('western')
+        ? 1
+        : 2;
+    final byRank = rank(a).compareTo(rank(b));
+    return byRank != 0 ? byRank : a.compareTo(b);
   }
-
-  @override
-  bool shouldRepaint(_GlowPainter old) =>
-      old.stops != stops ||
-      old.current != current ||
-      old.located != located ||
-      old.breath != breath;
 }

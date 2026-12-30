@@ -2,9 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data/app_database.dart';
+import '../state/journey_providers.dart';
 import '../state/ride_providers.dart';
 import '../theme/palette.dart';
 import '../theme/type_scale.dart';
+import '../widgets/route_glyph.dart';
+import '../widgets/screen_header.dart';
 
 /// Screen 7, History. Every ride this phone has recorded, newest first.
 ///
@@ -28,36 +31,14 @@ class HistoryScreen extends ConsumerWidget {
     return Scaffold(
       body: SafeArea(
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+          padding: const EdgeInsets.fromLTRB(22, 4, 22, 0),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Row(
-                children: [
-                  IconButton(
-                    key: const Key('history_back'),
-                    padding: EdgeInsets.zero,
-                    constraints: const BoxConstraints(
-                      minWidth: 44,
-                      minHeight: 44,
-                    ),
-                    icon: Icon(
-                      Icons.chevron_left,
-                      color: Palette.textDim(0.7),
-                      size: 30,
-                    ),
-                    onPressed: () => Navigator.of(context).maybePop(),
-                  ),
-                  const SizedBox(width: 4),
-                  const Text(
-                    'History',
-                    style: TextStyle(
-                      fontSize: TypeScale.heading,
-                      fontWeight: FontWeight.w600,
-                      color: Palette.text,
-                    ),
-                  ),
-                ],
+              ScreenHeader(
+                title: 'History',
+                backKey: const Key('history_back'),
+                onBack: () => Navigator.of(context).maybePop(),
               ),
               const SizedBox(height: 12),
               Expanded(
@@ -74,7 +55,7 @@ class HistoryScreen extends ConsumerWidget {
                       // A list starts at the top. The bottom-anchored rule is
                       // about where ACTIONS go, and there are none here.
                       : ListView.builder(
-                          padding: EdgeInsets.zero,
+                          padding: const EdgeInsets.only(bottom: 24),
                           itemCount: list.length,
                           itemBuilder: (context, i) => _RideRow(ride: list[i]),
                         ),
@@ -100,23 +81,41 @@ class _Empty extends StatelessWidget {
       child: Text(
         message,
         style: TextStyle(
-          fontSize: TypeScale.label,
-          color: Palette.textDim(0.55),
+          fontSize: TypeScale.body,
+          fontWeight: FontWeight.w600,
+          color: context.palette.textSoft,
         ),
       ),
     );
   }
 }
 
-class _RideRow extends StatelessWidget {
+class _RideRow extends ConsumerWidget {
   const _RideRow({required this.ride});
 
   final JourneyRecord ride;
 
   @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 12),
+  Widget build(BuildContext context, WidgetRef ref) {
+    final palette = context.palette;
+    final lines = ref.watch(
+      rideLinesProvider((
+        from: ride.originId,
+        to: ride.destinationId,
+        via: ride.viaLabel,
+      )),
+    );
+    final small = TextStyle(
+      fontSize: TypeScale.small,
+      height: 1.25,
+      fontWeight: FontWeight.w600,
+      color: palette.textSoft,
+    );
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 13),
+      decoration: BoxDecoration(
+        border: Border(top: BorderSide(color: palette.hairline)),
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -129,62 +128,52 @@ class _RideRow extends StatelessWidget {
                   TextSpan(
                     children: [
                       TextSpan(text: ride.originName),
-                      // Arrow, never a dash: the project's copy rule bans
-                      // dash-as-separator everywhere, UI included.
                       TextSpan(
-                        text: '  →  ',
-                        style: TextStyle(color: Palette.textDim(0.5)),
+                        text: ' → ',
+                        style: TextStyle(color: palette.textFaint),
                       ),
                       TextSpan(text: ride.destinationName),
                     ],
                   ),
-                  style: const TextStyle(
-                    fontSize: TypeScale.bodyLarge,
-                    fontWeight: FontWeight.w700,
-                    color: Palette.text,
+                  semanticsLabel:
+                      '${ride.originName} to ${ride.destinationName}',
+                  style: TextStyle(
+                    fontSize: TypeScale.stop,
+                    height: 1.2,
+                    fontWeight: FontWeight.w600,
+                    color: palette.text,
                   ),
                 ),
               ),
               const SizedBox(width: 12),
-              // The scannable number, right-aligned so a column of rides can
-              // be read down rather than across.
+              // Right-aligned so a column of rides can be read down.
               Text(
                 durationLabel(ride.startedAt, ride.endedAt),
-                style: TextStyle(
-                  fontSize: TypeScale.label,
-                  color: Palette.textDim(0.55),
-                ),
+                style: small.copyWith(fontSize: TypeScale.label),
               ),
             ],
           ),
-          const SizedBox(height: 4),
-          Text.rich(
-            TextSpan(
-              children: [
-                TextSpan(text: metaLine(ride)),
-                // The outcome LEAVES THE BULLET RUN on purpose. Seen stacked
-                // seven deep on a real phone, it read as a fourth equal fact
-                // in the dimmest text on the screen, which inverts the
-                // hierarchy: this is the only field that says whether the app
-                // did its job. A gap separates it from the homogeneous facts,
-                // and only the EXCEPTION is brightened. A reached ride stays
-                // quiet, because a rider scanning for the ride that went wrong
-                // should not have to read past the ones that went right.
-                const TextSpan(text: '   '),
-                TextSpan(
-                  text: outcomeLabel(ride),
-                  style: TextStyle(
-                    color: Palette.textDim(
-                      ride.reachedDestination ? 0.45 : 0.7,
-                    ),
-                  ),
-                ),
+          const SizedBox(height: 2),
+          Text(metaLine(ride), style: small),
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              if (lines.isNotEmpty) ...[
+                RouteGlyph(lines: [for (final id in lines) palette.line(id)]),
+                const SizedBox(width: 10),
               ],
-            ),
-            style: TextStyle(
-              fontSize: TypeScale.caption,
-              color: Palette.textDim(0.45),
-            ),
+              // Only the EXCEPTION is brighter. A rider scanning for the ride
+              // that went wrong should not have to read past the ones that
+              // went right.
+              Flexible(
+                child: Text(
+                  outcomeLabel(ride),
+                  style: ride.reachedDestination
+                      ? small
+                      : small.copyWith(color: palette.text),
+                ),
+              ),
+            ],
           ),
         ],
       ),

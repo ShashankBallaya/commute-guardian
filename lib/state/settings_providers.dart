@@ -14,6 +14,7 @@ const vibrateWithPulseKey = 'pulse_vibrate';
 const announceEveryStationKey = 'announce_every_station';
 const shareAnonymousUsageKey = 'share_anonymous_usage';
 const languageKey = 'language_tag';
+const lightVersionKey = 'light_version';
 
 /// The rider's choices, read once at launch and written through on every change.
 ///
@@ -50,7 +51,9 @@ class AppSettingsNotifier extends AsyncNotifier<AppSettings> {
       // COERCED, NOT JUST HIDDEN. A phone that stored hindi before the
       // picker was locked would otherwise keep riding in a language the
       // rider can no longer see, let alone change back.
-      language: _selectableOnly(AppLanguage.fromTag(await _db.flag(languageKey))),
+      language: _selectableOnly(
+        AppLanguage.fromTag(await _db.flag(languageKey)),
+      ),
     );
   }
 
@@ -118,6 +121,28 @@ final appSettingsProvider =
     AsyncNotifierProvider<AppSettingsNotifier, AppSettings>(
       AppSettingsNotifier.new,
     );
+
+/// Whether the rider has switched the app to its light version.
+///
+/// DARK UNTIL THEY SAY OTHERWISE, and not the phone's own mode: the app has
+/// always been dark, and it is opened at 5 am on a train. Its own provider
+/// rather than a field of [AppSettings], because that object is handed to the
+/// ride and nothing about a ride depends on a colour.
+class LightVersionNotifier extends AsyncNotifier<bool> {
+  @override
+  Future<bool> build() async =>
+      await ref.read(appDatabaseProvider).flag(lightVersionKey) == 'true';
+
+  Future<void> toggle() async {
+    final next = !(state.valueOrNull ?? false);
+    state = AsyncData(next);
+    await ref.read(appDatabaseProvider).setFlag(lightVersionKey, '$next');
+  }
+}
+
+final lightVersionProvider = AsyncNotifierProvider<LightVersionNotifier, bool>(
+  LightVersionNotifier.new,
+);
 
 final ttsLanguageGatewayProvider = Provider<TtsLanguageGateway>(
   (ref) => TtsLanguageGateway(),

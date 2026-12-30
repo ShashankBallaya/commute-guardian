@@ -65,39 +65,44 @@ void main() {
       expect(t.log, ['WAKE buzz burst cancelled after 1 of 3.']);
     });
 
-    test('stopTone cancels the burst, which is how the ack actually gets here',
-        () async {
-      // The service never calls cancelVibration on the ack path. It calls the
-      // engine, the engine answers StopTone, and the shell stops the tone.
-      // Cancelling inside stopTone is what makes that enough, so nothing
-      // outside this class has to remember the burst exists.
-      final t = build();
+    test(
+      'stopTone cancels the burst, which is how the ack actually gets here',
+      () async {
+        // The service never calls cancelVibration on the ack path. It calls the
+        // engine, the engine answers StopTone, and the shell stops the tone.
+        // Cancelling inside stopTone is what makes that enough, so nothing
+        // outside this class has to remember the burst exists.
+        final t = build();
 
-      final burst = t.output.vibrate();
-      await Future<void>.delayed(WakeAlertOutput.iosBurstGap ~/ 2);
-      await t.output.stopTone();
-      await burst;
+        final burst = t.output.vibrate();
+        await Future<void>.delayed(WakeAlertOutput.iosBurstGap ~/ 2);
+        await t.output.stopTone();
+        await burst;
 
-      expect(t.buzzes(), 1);
-    });
+        expect(t.buzzes(), 1);
+      },
+    );
 
-    test('a cancel kills the burst in flight and NOT the next ladder', () async {
-      // Written the other way round first, expecting a cancel to suppress a
-      // later burst too, and the code was right and the test was wrong. A
-      // cancel answers the burst that is sounding now. A rider who acks one
-      // ladder and then sleeps past the NEXT critical station must get the
-      // full alarm again, so a cancel may not leave anything latched off.
-      final t = build();
+    test(
+      'a cancel kills the burst in flight and NOT the next ladder',
+      () async {
+        // Written the other way round first, expecting a cancel to suppress a
+        // later burst too, and the code was right and the test was wrong. A
+        // cancel answers the burst that is sounding now. A rider who acks one
+        // ladder and then sleeps past the NEXT critical station must get the
+        // full alarm again, so a cancel may not leave anything latched off.
+        final t = build();
 
-      final first = t.output.vibrate();
-      await Future<void>.delayed(WakeAlertOutput.iosBurstGap ~/ 2);
-      t.output.cancelVibration();
-      await first;
-      expect(t.buzzes(), 1);
+        final first = t.output.vibrate();
+        await Future<void>.delayed(WakeAlertOutput.iosBurstGap ~/ 2);
+        t.output.cancelVibration();
+        await first;
+        expect(t.buzzes(), 1);
 
-      await t.output.vibrate();
-      expect(t.buzzes(), 1 + WakeAlertOutput.iosBurstCount);
-    });
+        await t.output.vibrate();
+        expect(t.buzzes(), 1 + WakeAlertOutput.iosBurstCount);
+      },
+    );
   });
 
   group('THE BURST ITSELF', () {
@@ -130,51 +135,59 @@ void main() {
       );
     });
 
-    test('a second burst supersedes the first rather than doubling it', () async {
-      // Two ladder rungs land close together, or a tick and a post-call firm
-      // rung arrive in the same second. Overlapping bursts would buzz at
-      // twice the density the ladder asked for, which on the only axis iOS
-      // has IS the escalation, so it would silently skip a rung.
-      final t = build();
+    test(
+      'a second burst supersedes the first rather than doubling it',
+      () async {
+        // Two ladder rungs land close together, or a tick and a post-call firm
+        // rung arrive in the same second. Overlapping bursts would buzz at
+        // twice the density the ladder asked for, which on the only axis iOS
+        // has IS the escalation, so it would silently skip a rung.
+        final t = build();
 
-      final first = t.output.vibrate();
-      await Future<void>.delayed(WakeAlertOutput.iosBurstGap ~/ 2);
-      final second = t.output.vibrate();
-      await Future.wait([first, second]);
+        final first = t.output.vibrate();
+        await Future<void>.delayed(WakeAlertOutput.iosBurstGap ~/ 2);
+        final second = t.output.vibrate();
+        await Future.wait([first, second]);
 
-      expect(
-        t.buzzes(),
-        WakeAlertOutput.iosBurstCount + 1,
-        reason: 'one buzz from the abandoned burst, then a whole second one',
-      );
-    });
+        expect(
+          t.buzzes(),
+          WakeAlertOutput.iosBurstCount + 1,
+          reason: 'one buzz from the abandoned burst, then a whole second one',
+        );
+      },
+    );
 
-    test('does nothing when there is no hook, which is every non-iOS build', () async {
-      final log = <String>[];
-      final output = WakeAlertOutput(log: log.add);
+    test(
+      'does nothing when there is no hook, which is every non-iOS build',
+      () async {
+        final log = <String>[];
+        final output = WakeAlertOutput(log: log.add);
 
-      await output.vibrate();
+        await output.vibrate();
 
-      // No throw, no log line. The hook is the platform gate: the shell wires
-      // it only where the native side can answer.
-      expect(log, isEmpty);
-    });
+        // No throw, no log line. The hook is the platform gate: the shell wires
+        // it only where the native side can answer.
+        expect(log, isEmpty);
+      },
+    );
   });
 
   group('THE ANDROID BURST', () {
     // The plugin pairs pattern[i] with intensities[i]. Lists of different
     // lengths are not an error it reports, they are a pattern it plays wrong,
     // so the pairing is pinned here, where it costs nothing to check.
-    test('every step has an intensity, and every buzz asks for full strength',
-        () {
-      const pattern = WakeAlertOutput.androidPattern;
-      const intensities = WakeAlertOutput.androidIntensities;
-      expect(intensities, hasLength(pattern.length));
-      for (var i = 0; i < pattern.length; i++) {
-        // Even steps are waits, odd steps are buzzes: Android's own layout.
-        expect(intensities[i], i.isOdd ? 255 : 0, reason: 'step $i');
-      }
-    });
+    test(
+      'every step has an intensity, and every buzz asks for full strength',
+      () {
+        const pattern = WakeAlertOutput.androidPattern;
+        const intensities = WakeAlertOutput.androidIntensities;
+        expect(intensities, hasLength(pattern.length));
+        for (var i = 0; i < pattern.length; i++) {
+          // Even steps are waits, odd steps are buzzes: Android's own layout.
+          expect(intensities[i], i.isOdd ? 255 : 0, reason: 'step $i');
+        }
+      },
+    );
 
     test('it buzzes for longer than the 1.8 s it replaced', () {
       var buzz = 0;

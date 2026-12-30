@@ -62,8 +62,7 @@ enum ClipKind {
       ClipKind.overshoot =>
         'आप अपने स्टॉप से आगे निकल चुके हैं। कोई बात नहीं। कृपया यहीं, '
             '$stationName पर उतरें।',
-      ClipKind.destination =>
-        'आप अपने गंतव्य $stationName पर पहुँच गए हैं।',
+      ClipKind.destination => 'आप अपने गंतव्य $stationName पर पहुँच गए हैं।',
     },
     AppLanguage.marathi => switch (this) {
       ClipKind.approach => 'आता $stationName येत आहे.',

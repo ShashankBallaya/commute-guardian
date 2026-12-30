@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -7,8 +9,12 @@ import '../state/ride_providers.dart';
 import 'oem_guidance_screen.dart';
 import '../theme/palette.dart';
 import '../theme/type_scale.dart';
-import '../widgets/mini_rail.dart';
-import '../widgets/pressable.dart';
+import '../widgets/app_buttons.dart';
+import '../widgets/app_icon.dart';
+import '../widgets/balanced_text.dart';
+import '../widgets/fill_or_scroll.dart';
+import '../widgets/position_dot.dart';
+import '../widgets/swap.dart';
 
 final permissionsGatewayProvider = Provider<PermissionsGateway>(
   (ref) => const PermissionsGateway(),
@@ -87,44 +93,23 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(24, 16, 24, 24),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              MiniRail(stops: _stops, current: _step),
-              // Bottom-anchored while the copy is short, SCROLLABLE when it is
-              // not. The disclosure screen is long by law rather than by
-              // choice (Play requires what, why and that it is background), and
-              // on the 3T a fixed spacer pushed it 81 pixels off the bottom,
-              // taking the skip button with it.
-              Expanded(
-                child: LayoutBuilder(
-                  builder: (context, constraints) => SingleChildScrollView(
-                    child: ConstrainedBox(
-                      constraints: BoxConstraints(
-                        minHeight: constraints.maxHeight,
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        mainAxisAlignment: MainAxisAlignment.end,
-                        children: [
-                          switch (_step) {
-                            0 => _welcome(),
-                            1 => _disclosure(),
-                            2 => _background(),
-                            3 => _notifications(),
-                            4 => _battery(),
-                            5 => _oem(),
-                            _ => _ready(),
-                          },
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ],
+        // The lines run off the top of the phone.
+        top: false,
+        // The step CROSSES rather than cutting: the lines bend a new way and
+        // the words change in one move.
+        child: Swap(
+          alignment: Alignment.topCenter,
+          child: KeyedSubtree(
+            key: ValueKey(_step),
+            child: switch (_step) {
+              0 => _welcome(),
+              1 => _disclosure(),
+              2 => _background(),
+              3 => _notifications(),
+              4 => _battery(),
+              5 => _oem(),
+              _ => _ready(),
+            },
           ),
         ),
       ),
@@ -133,6 +118,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
 
   Widget _welcome() => _Panel(
     key: const Key('onboarding_welcome'),
+    art: LineArt.welcome,
     heading: 'Never miss your station',
     body: "Sleep, read, scroll. We'll wake you at your destination.",
     action: 'Get started',
@@ -144,6 +130,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   /// only says "we need location" is a rejection.
   Widget _disclosure() => _Panel(
     key: const Key('onboarding_disclosure'),
+    art: LineArt.corner,
     heading: 'We watch the line so you do not have to',
     body:
         'Commute Guardian uses your location in the background, with '
@@ -164,6 +151,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   /// locked phone.
   Widget _background() => _Panel(
     key: const Key('onboarding_background'),
+    art: LineArt.bend,
     heading: 'One more tap, and you can pocket the phone',
     body:
         'Android asks for this separately. Without it we stop watching '
@@ -179,6 +167,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
 
   Widget _notifications() => _Panel(
     key: const Key('onboarding_notifications'),
+    art: LineArt.drop,
     heading: 'The controls live in your notifications',
     body:
         'While a journey runs we keep one notification up. It is how '
@@ -201,6 +190,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     }
     return _Panel(
       key: const Key('onboarding_battery'),
+      art: LineArt.rise,
       heading: 'Let us keep running while you doze',
       body:
           'Some phones put background apps to sleep to save power. We need '
@@ -247,6 +237,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
     }
     return _Panel(
       key: const Key('onboarding_oem'),
+      art: LineArt.branch,
       heading: 'Your ${guidance.brandLabel} needs one more thing',
       body:
           '${guidance.brandLabel} phones keep a second list that decides which '
@@ -296,6 +287,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
 
   Widget _ready() => _Panel(
     key: const Key('onboarding_ready'),
+    art: LineArt.arrived,
     heading: 'You are set',
     body:
         'Pick where you are going and put the phone away. We will take '
@@ -305,12 +297,15 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   );
 }
 
-/// The one shape every onboarding screen wears: dead space at the top, the
-/// panel and its action in the thumb zone. Approved on the welcome screen,
-/// 28 Jul 2026.
+/// One step: the lines, what it is about, and what to press.
+///
+/// THE WORDS SCROLL, THE BUTTONS DO NOT. The disclosure is long by law (Play
+/// requires what, why and that it is background), and on a 3T a fixed layout
+/// once pushed "Not now" off the bottom of the screen.
 class _Panel extends StatelessWidget {
   const _Panel({
     super.key,
+    required this.art,
     required this.heading,
     required this.body,
     required this.action,
@@ -320,6 +315,7 @@ class _Panel extends StatelessWidget {
     this.onQuiet,
   });
 
+  final LineArt art;
   final String heading;
   final String body;
   final String action;
@@ -330,118 +326,250 @@ class _Panel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      decoration: Palette.glassCard(radius: 28),
-      padding: const EdgeInsets.all(20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            decoration: BoxDecoration(
-              border: Border.all(color: Palette.hairline),
-              borderRadius: BorderRadius.circular(22),
-            ),
-            padding: const EdgeInsets.fromLTRB(20, 24, 20, 24),
+    final palette = context.palette;
+    final size = MediaQuery.sizeOf(context);
+    final first = art == LineArt.welcome;
+    // The first and the last step are the moments. The questions between them
+    // ask quietly.
+    final loud = first || art == LineArt.arrived;
+    final scale = math.min(
+      size.width / 411,
+      size.height * (first ? 0.56 : 0.34) / art.height,
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Expanded(
+          child: FillOrScroll(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
               children: [
-                Text(
-                  heading,
-                  style: const TextStyle(
-                    fontSize: TypeScale.title,
-                    height: 1.25,
-                    fontWeight: FontWeight.w700,
-                    color: Palette.text,
+                _ArtView(art: art, scale: scale),
+                if (first) const Spacer(),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(22, 16, 22, 0),
+                  child: Semantics(
+                    header: true,
+                    child: BalancedText(
+                      heading,
+                      style: TextStyle(
+                        fontSize: first ? 33 : TypeScale.display,
+                        height: 1.1,
+                        fontWeight: FontWeight.w600,
+                        color: palette.text,
+                      ),
+                    ),
                   ),
                 ),
-                const SizedBox(height: 10),
-                Text(
-                  body,
-                  style: TextStyle(
-                    fontSize: TypeScale.bodyLarge,
-                    height: 1.45,
-                    color: Palette.textDim(0.6),
+                Padding(
+                  padding: EdgeInsets.fromLTRB(22, 12, 22, first ? 32 : 20),
+                  child: Text(
+                    body,
+                    style: TextStyle(
+                      fontSize: TypeScale.body,
+                      height: 1.32,
+                      fontWeight: FontWeight.w600,
+                      color: palette.textSoft,
+                    ),
                   ),
                 ),
               ],
             ),
           ),
-          const SizedBox(height: 24),
-          // WHITE fill, not crimson. Crimson is reserved for actions that
-          // start or end a journey, and none of these do; white is also the
-          // louder of the two on this ground. Same treatment as the "I'm
-          // awake" button, for the same reason.
-          GestureDetector(
-            key: const Key('onboarding_action'),
-            onTap: onAction,
-            child: Container(
-              decoration: BoxDecoration(
-                color: Palette.text,
-                borderRadius: BorderRadius.circular(30),
-              ),
-              padding: const EdgeInsets.symmetric(vertical: 20),
-              child: Center(
-                child: Text(
-                  action,
-                  style: const TextStyle(
-                    fontSize: TypeScale.heading,
-                    fontWeight: FontWeight.w700,
-                    color: Palette.ground,
+        ),
+        Padding(
+          padding: EdgeInsets.fromLTRB(22, 0, 22, quiet == null ? 20 : 8),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (caption case final caption?)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: Text(
+                    caption,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: TypeScale.body,
+                      fontWeight: FontWeight.w600,
+                      color: palette.text,
+                    ),
                   ),
                 ),
+              AppButton(
+                key: const Key('onboarding_action'),
+                label: action,
+                tone: loud ? ButtonTone.solid : ButtonTone.tint,
+                onTap: onAction,
               ),
-            ),
+              // BOTH, not just the label: a control that scales under the thumb
+              // and does nothing is a dead tap on a new rider's first screen.
+              if (quiet != null && onQuiet != null)
+                QuietAction(
+                  key: const Key('onboarding_skip'),
+                  label: quiet!,
+                  onTap: onQuiet,
+                ),
+            ],
           ),
-          if (caption != null) ...[
-            const SizedBox(height: 12),
-            Center(
-              child: Text(
-                caption!,
-                style: TextStyle(
-                  fontSize: TypeScale.caption,
-                  color: Palette.textDim(0.5),
-                ),
+        ),
+      ],
+    );
+  }
+}
+
+/// The four lines of the network, bent a new way for every step. Drawn on a
+/// sheet 411 wide, which is the sketch's own measure.
+enum LineArt {
+  welcome(420, 60, 150, [
+    'M60 -40V250Q60 400 210 400H2000',
+    'M82 -40V250Q82 378 210 378H2000',
+    'M104 -40V250Q104 356 210 356H2000',
+    'M126 -40V250Q126 334 210 334H2000',
+  ]),
+  corner(226, 96, 196, [
+    'M-10 196H226A110 110 0 0 0 336 86V-40',
+    'M-10 176H226A90 90 0 0 0 316 86V-40',
+    'M-10 156H226A70 70 0 0 0 296 86V-40',
+    'M-10 136H226A50 50 0 0 0 276 86V-40',
+  ]),
+  bend(240, 162, 128, _bend),
+  drop(226, 300, 196, [
+    'M110 -40V86A110 110 0 0 0 220 196H2000',
+    'M130 -40V86A90 90 0 0 0 220 176H2000',
+    'M150 -40V86A70 70 0 0 0 220 156H2000',
+    'M170 -40V86A50 50 0 0 0 220 136H2000',
+  ]),
+  rise(240, 162, 128, _bend, mirrored: true),
+  branch(226, 296, 198, [
+    'M-10 118H120A40 40 0 0 1 160 158A40 40 0 0 0 200 198H2000',
+    'M-10 98H2000',
+    'M-10 78H2000',
+    'M-10 58H2000',
+  ]),
+  arrived(210, 330, 176, [
+    'M-10 176H330',
+    'M-10 156H140A90 90 0 0 0 230 66V-40',
+    'M-10 136H140A70 70 0 0 0 210 66V-40',
+    'M-10 116H140A50 50 0 0 0 190 66V-40',
+  ]);
+
+  const LineArt(
+    this.height,
+    this.dotX,
+    this.dotY,
+    this.paths, {
+    this.mirrored = false,
+  });
+
+  static const _bend = [
+    'M-10 94H130A32 32 0 0 1 162 126V130A88 88 0 0 0 250 218H2000',
+    'M-10 74H130A52 52 0 0 1 182 126V130A68 68 0 0 0 250 198H2000',
+    'M-10 54H130A72 72 0 0 1 202 126V130A48 48 0 0 0 250 178H2000',
+    'M-10 34H130A92 92 0 0 1 222 126V130A28 28 0 0 0 250 158H2000',
+  ];
+
+  final double height;
+
+  /// Where the rider is, on the Central line.
+  final double dotX;
+  final double dotY;
+
+  /// Central, Western, Harbour, Trans Harbour.
+  final List<String> paths;
+  final bool mirrored;
+}
+
+class _ArtView extends StatelessWidget {
+  const _ArtView({required this.art, required this.scale});
+
+  final LineArt art;
+  final double scale;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    final width = MediaQuery.sizeOf(context).width;
+    final x = art.mirrored ? width - art.dotX * scale : art.dotX * scale;
+    final y = art.dotY * scale;
+    return ExcludeSemantics(
+      child: SizedBox(
+        width: width,
+        height: art.height * scale,
+        child: Stack(
+          clipBehavior: Clip.none,
+          children: [
+            Positioned.fill(
+              child: ClipRect(
+                child: CustomPaint(painter: _ArtPainter(art, scale, palette)),
               ),
             ),
-          ],
-          // BOTH, not just the label. It used to render on `quiet != null`
-          // alone and fall back to `onTap: onQuiet ?? () {}`, which is a
-          // target that scales under the thumb and does nothing: a dead tap on
-          // the first screen a new rider ever sees. No caller passes one
-          // without the other today, so this closes a trap rather than a bug,
-          // and it is the pattern `_PlainButton` on Screen 3 already uses.
-          if (quiet != null && onQuiet != null) ...[
-            const SizedBox(height: 6),
-            // PRESSABLE, NOT TextButton (punchlist item 11). This was the only
-            // surface left in the app that flashed Material's InkWell ripple,
-            // which reads as stock Android in a custom dark glass design, and
-            // it flashed it on the first screen a new rider ever sees.
-            //
-            // The 48 dp floor is stated rather than inherited: TextButton
-            // brought its own minimum size and Pressable brings none, so
-            // dropping the widget without the constraint would have quietly
-            // shrunk a real tap target to the height of one line of text.
-            // Measure, never infer.
-            Pressable(
-              key: const Key('onboarding_skip'),
-              onTap: onQuiet!,
-              child: Container(
-                constraints: const BoxConstraints(minHeight: 48),
-                alignment: Alignment.center,
-                child: Text(
-                  quiet!,
-                  style: TextStyle(
-                    fontSize: TypeScale.body,
-                    color: Palette.textDim(0.55),
+            if (art == LineArt.arrived)
+              Positioned(
+                left: x - 22,
+                top: y - 22,
+                child: Container(
+                  width: 44,
+                  height: 44,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: palette.central,
+                    shape: BoxShape.circle,
+                  ),
+                  child: AppIcon(
+                    AppGlyph.check,
+                    size: 32,
+                    weight: 3,
+                    color: palette.onFill,
                   ),
                 ),
+              )
+            else
+              Positioned(
+                left: x - 17,
+                top: y - 17,
+                child: PositionDot(color: palette.central, ring: 17),
               ),
-            ),
           ],
-        ],
+        ),
       ),
     );
   }
+}
+
+class _ArtPainter extends CustomPainter {
+  const _ArtPainter(this.art, this.scale, this.palette);
+
+  final LineArt art;
+  final double scale;
+  final Palette palette;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (art.mirrored) {
+      canvas
+        ..translate(size.width, 0)
+        ..scale(-1, 1);
+    }
+    canvas.scale(scale);
+    final colors = [
+      palette.central,
+      palette.western,
+      palette.harbour,
+      palette.transHarbour,
+    ];
+    // Central last, so it is on top where the rider's dot sits.
+    for (var i = art.paths.length - 1; i >= 0; i--) {
+      canvas.drawPath(
+        parseLinePath(art.paths[i]),
+        Paint()
+          ..color = colors[i]
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 4,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(_ArtPainter old) =>
+      old.art != art || old.scale != scale || old.palette != palette;
 }

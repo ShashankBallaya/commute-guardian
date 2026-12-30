@@ -129,9 +129,7 @@ class ClipLibrary {
     final key = '${stationId}__${kind.fileSuffix}';
     if (_sentences[key] != expectedSentence) return null;
     for (final extension in extensions) {
-      final file = File(
-        '${root.path}${Platform.pathSeparator}$key.$extension',
-      );
+      final file = File('${root.path}${Platform.pathSeparator}$key.$extension');
       if (file.existsSync()) return file;
     }
     return null;
