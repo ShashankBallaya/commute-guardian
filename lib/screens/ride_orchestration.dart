@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:battery_plus/battery_plus.dart';
 import 'package:flutter/material.dart';
@@ -1501,10 +1502,13 @@ mixin RideOrchestration<T extends ConsumerStatefulWidget> on ConsumerState<T> {
                 ? () => Navigator.of(context).push(
                     MaterialPageRoute<void>(
                       builder: (_) => SpeedScreen(
-                        lineId: routeStops(
-                          journey,
-                          linesById,
-                        ).elementAtOrNull(live?.reachedIndex ?? 0)?.lineId,
+                        // -1 until the first station is reached, and a lookup
+                        // by -1 throws: the whole screen came up gray.
+                        lineId: routeStops(journey, linesById)
+                            .elementAtOrNull(
+                              math.max(0, live?.reachedIndex ?? 0),
+                            )
+                            ?.lineId,
                         stations: [for (final s in journey.chain) s.name],
                       ),
                     ),

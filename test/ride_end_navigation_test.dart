@@ -83,6 +83,30 @@ void main() {
     expect(find.byType(TravelModeScreen), findsOneWidget);
   });
 
+  // On two phones the Speed screen was one gray sheet, which is how a release
+  // build draws a crash (30 and 31 Dec 2026). A ride started away from its
+  // first station has reached index -1, and the station was looked up by it.
+  for (final reached in [-1, 0, 2]) {
+    testWidgets('Speed opens with $reached as the last station reached', (
+      tester,
+    ) async {
+      final service = FakeRideServiceClient(
+        running: true,
+        originId: 'shahad',
+        destinationId: 'dombivli',
+      )..reachedIndex = reached;
+      await _pumpProductStack(tester, service);
+
+      final row = find.byKey(const Key('open_speed'));
+      await tester.ensureVisible(row);
+      await tester.tap(row);
+      await tester.pumpAndSettle();
+
+      expect(tester.takeException(), isNull);
+      expect(find.byKey(const Key('speed_no_reading')), findsOneWidget);
+    });
+  }
+
   testWidgets('ENDING FROM SCREEN 5 LANDS ON HOME, not back on Screen 4', (
     tester,
   ) async {
