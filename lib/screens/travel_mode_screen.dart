@@ -1,21 +1,25 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
 import '../models/journey.dart';
 import '../models/line.dart';
 import '../models/station.dart';
+import '../services/arrival_estimate.dart';
+import '../services/ride_numbers.dart';
 import '../services/route_legs.dart';
 import '../theme/motion.dart';
 import '../theme/palette.dart';
 import '../theme/type_scale.dart';
-import '../widgets/app_icon.dart';
-import '../widgets/position_dot.dart';
+import '../widgets/coach_display.dart';
 import '../widgets/pressable.dart';
 import '../widgets/pulse_switch.dart';
-import '../widgets/station_name.dart';
-import '../widgets/swap.dart';
 import '../widgets/settle_size.dart';
+import '../widgets/station_line.dart';
+import '../widgets/stations_to_go.dart';
+import '../widgets/swap.dart';
+import '../widgets/trip_bar.dart';
 
 /// Screen 4, Travel Mode. The app's home for the whole journey.
 ///
@@ -24,11 +28,12 @@ import '../widgets/settle_size.dart';
 /// fixes and deliberately does not: that would be a second projector against
 /// the same chain, and this project has been bitten by that shape before.
 ///
-/// ONE LOUD THING, the count. The line under it says where, the rows under that
-/// say what is on, and End journey stays quiet until it is held.
+/// ONE LOUD THING, the next station, on the display of a Mumbai local (the
+/// owner's pick, 31 Dec 2026). The line under it says where and when, the rows
+/// under that say what is on, and End journey stays quiet until it is held.
 ///
-/// WHAT MOVES: the count when it changes, and the rider's dot, whose ring
-/// breathes slowly (the owner's ask, 29 Dec 2026). Both stop with the screen,
+/// WHAT MOVES: a word or a number when it changes, the rider's place along the
+/// line when a station passes, and the dot's slow ring. Both stop with the screen,
 /// because Flutter draws no frames for a phone that is locked in a pocket,
 /// which is where this ride is spent.
 class TravelModeScreen extends StatelessWidget {
@@ -44,9 +49,10 @@ class TravelModeScreen extends StatelessWidget {
     required this.pulseIntervalSeconds,
     required this.onCrowdMode,
     required this.onEndJourney,
-    this.etaLine,
-    this.nextMinutes,
-    this.onOpenSpeed,
+    this.timing = noTiming,
+    this.times = RideTimes.none,
+    this.tripBar,
+    this.onOpenMap,
     this.linesById = const {},
     this.corner,
   });
@@ -58,14 +64,13 @@ class TravelModeScreen extends StatelessWidget {
   /// Passed in, because this screen takes callbacks and knows no providers.
   final Widget? corner;
 
-  /// Opens the speed screen. NULL HIDES THE ROW, which is how this screen stays
-  /// pumpable on its own in a test and how the debug host opts out.
+  /// Opens the map, from the trip bar.
   ///
   /// A callback rather than a `Navigator.push` in here, because Screen 4 has
   /// never known what a route is: it takes callbacks and knows nothing about
   /// the service isolate or the navigator, and that is why two hosts can share
   /// it without drifting.
-  final VoidCallback? onOpenSpeed;
+  final VoidCallback? onOpenMap;
 
   final Journey journey;
 
@@ -117,12 +122,16 @@ class TravelModeScreen extends StatelessWidget {
   /// asleep on.
   final VoidCallback onEndJourney;
 
-  /// "about 12 to 16 min", from `arrival_estimate.dart`. Null most of the ride,
-  /// and the line is then absent rather than guessed at.
-  final String? etaLine;
+  /// The time left, from `arrival_estimate.dart`. Most of a long ride has none,
+  /// and the bar then gives the distance rather than a guess.
+  final RideTiming timing;
 
-  /// Minutes to the next station, shown on its own row. Null when not known.
-  final int? nextMinutes;
+  /// The clock times along the line.
+  final RideTimes times;
+
+  /// Wraps the trip bar with whatever knows the speed. NULL HIDES THE BAR,
+  /// which is how this screen stays pumpable on its own in a test.
+  final Widget Function(Widget Function(double? kmh) bar)? tripBar;
 
   List<Station> get _chain => journey.chain;
 
@@ -132,13 +141,6 @@ class TravelModeScreen extends StatelessWidget {
 
   String get _destinationName => _chain.isEmpty ? '' : _chain.last.name;
 
-  /// How many stations are collapsed behind the "N stations passed" row.
-  ///
-  /// The frame shows the last passed station in full and everything before it
-  /// summarised. A rider mid-journey does not want to scroll through where they
-  /// have been to find where they are.
-  int get _collapsedCount => reachedIndex <= 0 ? 0 : reachedIndex;
-
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
@@ -146,50 +148,37 @@ class TravelModeScreen extends StatelessWidget {
     // The line the rider is on NOW, so the count changes colour with the train.
     final here = reachedIndex.clamp(0, stops.isEmpty ? 0 : stops.length - 1);
     final color = palette.line(stops.isEmpty ? null : stops[here].lineId);
+    final last = _chain.length - 1;
+    final arrived = reachedIndex >= last;
+    final next = _chain.isEmpty
+        ? null
+        : _chain[(reachedIndex + 1).clamp(0, last)];
     return Scaffold(
       body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(14, 8, 22, 16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _inset(
-                _Header(
-                  stationsRemaining: _stationsRemaining,
-                  etaLine: etaLine,
-                  color: color,
-                  corner: corner,
-                ),
-              ),
-              const SizedBox(height: 12),
-              Expanded(
-                child: _Chain(
-                  stops: stops,
-                  color: color,
-                  reachedIndex: reachedIndex,
-                  atStation: atStation,
-                  collapsedCount: _collapsedCount,
-                  nextMinutes: nextMinutes,
-                ),
-              ),
-              const SizedBox(height: 8),
-              // At a large text size on a small phone the rows below the line
-              // could push End journey off the screen. They take at most this
-              // much and scroll inside it, with the wake switch first.
-              ConstrainedBox(
-                constraints: BoxConstraints(
-                  maxHeight:
-                      MediaQuery.sizeOf(context).height *
-                      (MediaQuery.textScalerOf(context).scale(1) > 1.5
-                          ? (MediaQuery.sizeOf(context).height < 600
-                                ? 0.15
-                                : 0.32)
-                          : 0.43),
-                ),
-                child: SingleChildScrollView(
-                  physics: const ClampingScrollPhysics(),
-                  child: _inset(
-                    _RideControls(
+        // On a tablet or an open foldable the ride stays one column that the
+        // eye can cross, in the middle.
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 560),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(14, 6, 22, 16),
+              // Very large text grows as far as the phone is wide enough for a
+              // station's name beside its time, and no further.
+              child: MediaQuery.withClampedTextScaling(
+                maxScaleFactor: math
+                    .min(
+                      MediaQuery.sizeOf(context).width / 225,
+                      MediaQuery.sizeOf(context).height / 475,
+                    )
+                    .clamp(1.2, 2.0),
+                child: LayoutBuilder(
+                  builder: (context, box) {
+                    final scale = MediaQuery.textScalerOf(context).scale(1);
+                    // Room measured in lines of text, not in pixels: a tall phone
+                    // at a large text size is a short one.
+                    final room = box.maxHeight / scale.clamp(1.0, 2.0);
+                    final short = room < 620;
+                    final controls = _RideControls(
                       color: color,
                       choice: wakeChoice,
                       wakeEnabled: wakeEnabled,
@@ -199,17 +188,108 @@ class TravelModeScreen extends StatelessWidget {
                       crowdMode: crowdMode,
                       pulseIntervalSeconds: pulseIntervalSeconds,
                       onCrowdMode: onCrowdMode,
-                      onOpenSpeed: onOpenSpeed,
-                    ),
-                  ),
+                      short: short,
+                      brief: short && scale > 1.15,
+                    );
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        _inset(
+                          StationsToGo(
+                            stationsRemaining: _stationsRemaining,
+                            color: color,
+                            corner: corner,
+                          ),
+                        ),
+                        SizedBox(height: short ? 0 : 6),
+                        if (next != null)
+                          _inset(
+                            CoachDisplay(
+                              name: next.name,
+                              nameMr: next.nameMr,
+                              // The train they are on, not the one they change to.
+                              color: color,
+                              minutes: arrived
+                                  ? null
+                                  : minutesToNext(reachedIndex, timing, times),
+                              arrived: arrived,
+                              compact: room < 500,
+                            ),
+                          ),
+                        SizedBox(height: short ? 6 : 12),
+                        Expanded(
+                          child: StationLine(
+                            stops: stops,
+                            color: color,
+                            reachedIndex: reachedIndex,
+                            atStation: atStation,
+                            times: times,
+                            wakesAt: wakesAt(
+                              journey,
+                              reachedIndex: reachedIndex,
+                              enabled: wakeEnabled,
+                              choice: wakeChoice,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        // At a large text size on a small phone the switches
+                        // could push End journey off the screen. They take at
+                        // most this much and scroll inside it, with the wake
+                        // switch first.
+                        ConstrainedBox(
+                          constraints: BoxConstraints(
+                            maxHeight: box.maxHeight * 0.4,
+                          ),
+                          child: SingleChildScrollView(
+                            physics: const ClampingScrollPhysics(),
+                            child: _inset(controls),
+                          ),
+                        ),
+                        if (tripBar case final bar?) ...[
+                          SizedBox(height: short ? 4 : 8),
+                          _inset(
+                            bar((kmh) {
+                              return TripBar(
+                                key: const Key('open_map'),
+                                kmh: kmh,
+                                timing: timing,
+                                kmLeft: kmToStop(_chain, reachedIndex, times),
+                                onTap: onOpenMap ?? () {},
+                              );
+                            }),
+                          ),
+                        ],
+                        const SizedBox(height: 8),
+                        _inset(EndJourneyButton(onConfirmed: onEndJourney)),
+                      ],
+                    );
+                  },
                 ),
               ),
-              const SizedBox(height: 8),
-              _inset(EndJourneyButton(onConfirmed: onEndJourney)),
-            ],
+            ),
           ),
         ),
       ),
+    );
+  }
+
+  /// Where the alarm starts: the station before each place the rider has to
+  /// get off, which is where WakeEscalation arms. Empty with the alarm off.
+  /// A ride too short to have such a station starts it on the approach, and
+  /// the row under the line says so.
+  static Set<int> wakesAt(
+    Journey journey, {
+    required int reachedIndex,
+    required bool enabled,
+    WakeChoice choice = WakeChoice.oneStationBefore,
+  }) {
+    if (!enabled) return const {};
+    final chain = journey.chain;
+    return wakeStations(chain, {
+      for (final change in journey.interchanges) change.stationId,
+    }, reachedIndex)..removeWhere(
+      (i) => i == chain.length - 2 && choice != WakeChoice.oneStationBefore,
     );
   }
 }
@@ -250,440 +330,6 @@ enum WakeChoice {
   onlyDestination,
 }
 
-class _Header extends StatelessWidget {
-  const _Header({
-    required this.stationsRemaining,
-    required this.etaLine,
-    required this.color,
-    required this.corner,
-  });
-
-  final int stationsRemaining;
-  final String? etaLine;
-  final Color color;
-  final Widget? corner;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = context.palette;
-    // The number is a PICTURE at this size and already readable across a
-    // carriage, so a raised text size moves it only a little. The words beside
-    // it grow in full.
-    final scale = MediaQuery.textScalerOf(context).scale(1).clamp(1.0, 1.15);
-    final words = TextStyle(
-      fontSize: TypeScale.stop,
-      height: 1.15,
-      fontWeight: FontWeight.w600,
-      color: palette.textSoft,
-    );
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Expanded(
-          child: Padding(
-            padding: const EdgeInsets.only(top: 8),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              children: [
-                // It rises as it fades: the count changing IS the news, once
-                // every few minutes.
-                Swap(
-                  rise: 0.35,
-                  child: Text(
-                    '$stationsRemaining',
-                    key: ValueKey(stationsRemaining),
-                    textScaler: TextScaler.linear(scale),
-                    textHeightBehavior: const TextHeightBehavior(
-                      applyHeightToFirstAscent: true,
-                      applyHeightToLastDescent: true,
-                    ),
-                    style: TextStyle(
-                      fontSize: TypeScale.hero,
-                      height: 1,
-                      fontWeight: FontWeight.w600,
-                      color: color,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 14),
-                // The number is the headline and never gives way; the words do.
-                Flexible(
-                  child: Padding(
-                    padding: const EdgeInsets.only(bottom: 9),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        // "to go", not "to". The owner read "1 station to
-                        // Ambivli" as one station BEFORE Ambivli, on a screen
-                        // he wrote himself.
-                        Text(
-                          stationsRemaining == 1
-                              ? 'station to go'
-                              : 'stations to go',
-                          style: words,
-                        ),
-                        if (etaLine case final eta?) Text(eta, style: words),
-                      ],
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-        // Its picture sits in the middle of a 48 dp target, so it is pulled out
-        // to line up with the edge of everything under it.
-        if (corner case final corner?)
-          Transform.translate(offset: const Offset(11, 0), child: corner),
-      ],
-    );
-  }
-}
-
-/// The ride as a line: what is behind in one row, where the rider is, and every
-/// station still to come.
-///
-/// THE RIDER'S STOP IS ALWAYS ON SCREEN. On a ride too long for the phone the
-/// stations between scroll and the stop stays at the foot of the line, because
-/// it is the one name this screen exists for.
-class _Chain extends StatelessWidget {
-  const _Chain({
-    required this.stops,
-    required this.color,
-    required this.reachedIndex,
-    required this.atStation,
-    required this.collapsedCount,
-    required this.nextMinutes,
-  });
-
-  final List<RouteStop> stops;
-  final Color color;
-  final int reachedIndex;
-  final bool atStation;
-  final int collapsedCount;
-  final int? nextMinutes;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = context.palette;
-    if (stops.isEmpty) return const SizedBox.shrink();
-    Color colorAt(int i) => stops[i.clamp(0, stops.length - 1)].lineId == null
-        ? color
-        : palette.line(stops[i.clamp(0, stops.length - 1)].lineId);
-
-    // AT A STATION, OR BETWEEN TWO. Naming the station IS the position when the
-    // rider is in it, so there is one row, not two. "You are here" only appears
-    // when the honest answer is that there is no station to name. (A train that
-    // stood at Vithalwadi once told the rider they were somewhere past it.)
-    final last = stops.length - 1;
-    final atNamedStation = atStation && reachedIndex >= 0;
-    final allRows = <_Spot>[
-      if (collapsedCount > 0)
-        _Spot(
-          _SpotKind.passed,
-          collapsedCount == 1
-              ? '1 station passed'
-              : '$collapsedCount stations passed',
-          colorAt(0),
-        ),
-      if (atNamedStation)
-        _Spot(
-          _SpotKind.here,
-          stops[reachedIndex.clamp(0, last)].name,
-          colorAt(reachedIndex),
-        )
-      else ...[
-        if (reachedIndex >= 0)
-          _Spot(
-            _SpotKind.passed,
-            stops[reachedIndex.clamp(0, last)].name,
-            colorAt(reachedIndex),
-          ),
-        _Spot(_SpotKind.here, 'You are here', colorAt(reachedIndex)),
-      ],
-      for (var i = reachedIndex + 1; i < last; i++)
-        _Spot(
-          _SpotKind.ahead,
-          stops[i].name,
-          colorAt(i),
-          isChange: stops[i].isChange,
-          // THE NEXT STATION ONLY. A time on every row would be a timetable,
-          // and this is not one. The last leg has the line at the top.
-          note: i == reachedIndex + 1 && nextMinutes != null
-              ? '$nextMinutes min'
-              : null,
-        ),
-    ];
-    final arrived = reachedIndex >= last;
-    final scale = MediaQuery.textScalerOf(context).scale(1);
-
-    return LayoutBuilder(
-      builder: (context, box) {
-        final rowHeight = 36.0 * (scale < 1 ? 1 : scale);
-        final fit = StationFit.of(
-          context,
-          stops.last.name,
-          width: box.maxWidth - 8 - _RowPainter.textX,
-          largest: TypeScale.destination,
-        );
-        final stopHeight = arrived ? 0.0 : fit.height + 14;
-        // Room for hardly anything (a small phone at a large text size): what
-        // has passed goes first, so the rider's own place is always on screen.
-        final cramped = box.maxHeight - stopHeight < rowHeight * 3.5;
-        final rows = cramped
-            ? [...allRows.skipWhile((r) => r.kind == _SpotKind.passed)]
-            : allRows;
-        final fits = rows.length * rowHeight + stopHeight <= box.maxHeight;
-        Widget list = SingleChildScrollView(
-          physics: const ClampingScrollPhysics(),
-          padding: const EdgeInsets.only(left: 8),
-          // Arriving at a station removes a row and leaving adds it back. With
-          // no transition that reads as broken rather than as movement.
-          child: SettleSize(
-            alignment: Alignment.topCenter,
-            child: Column(
-              children: [
-                for (final (i, row) in rows.indexed)
-                  _ChainRow(
-                    spot: row,
-                    height: rowHeight,
-                    // The line between two stations belongs to the one the
-                    // train leaves.
-                    above: i == 0 ? null : rows[i - 1],
-                    isLast: i == rows.length - 1 && arrived,
-                  ),
-              ],
-            ),
-          ),
-        );
-        if (!fits) {
-          // The foot FADES rather than cutting a name in half, so it reads as
-          // more line and not as a broken row. Its own layer, because the fade
-          // costs an offscreen buffer every time it paints.
-          list = RepaintBoundary(
-            child: ShaderMask(
-              shaderCallback: (rect) => const LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [Colors.white, Colors.white, Colors.transparent],
-                stops: [0, 0.86, 1],
-              ).createShader(rect),
-              blendMode: BlendMode.dstIn,
-              child: list,
-            ),
-          );
-        }
-        return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Flexible(child: list),
-            if (!arrived)
-              Container(
-                height: stopHeight,
-                padding: const EdgeInsets.only(left: 8),
-                child: CustomPaint(
-                  painter: _RowPainter(
-                    kind: _SpotKind.destination,
-                    color: rows.last.color,
-                    ringColor: colorAt(last),
-                    palette: palette,
-                    above: rows.last.color,
-                    aboveDone: false,
-                    centreY: 12 + fit.lineHeight / 2,
-                    below: false,
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.only(
-                      left: _RowPainter.textX,
-                      top: 12,
-                    ),
-                    child: Text(
-                      stops.last.name,
-                      semanticsLabel: '${stops.last.name}, your stop',
-                      style: fit.style.copyWith(color: palette.text),
-                    ),
-                  ),
-                ),
-              ),
-          ],
-        );
-      },
-    );
-  }
-}
-
-enum _SpotKind { passed, here, ahead, destination }
-
-class _Spot {
-  const _Spot(
-    this.kind,
-    this.label,
-    this.color, {
-    this.isChange = false,
-    this.note,
-  });
-
-  final _SpotKind kind;
-  final String label;
-  final Color color;
-  final bool isChange;
-  final String? note;
-}
-
-class _ChainRow extends StatelessWidget {
-  const _ChainRow({
-    required this.spot,
-    required this.height,
-    required this.above,
-    required this.isLast,
-  });
-
-  final _Spot spot;
-  final double height;
-  final _Spot? above;
-  final bool isLast;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = context.palette;
-    final here = spot.kind == _SpotKind.here;
-    return SizedBox(
-      height: height,
-      child: Stack(
-        clipBehavior: Clip.none,
-        children: [
-          Positioned.fill(
-            child: CustomPaint(
-              painter: _RowPainter(
-                kind: spot.kind,
-                color: spot.color,
-                ringColor: spot.isChange ? palette.text : null,
-                palette: palette,
-                above: above?.color,
-                aboveDone: above != null && above!.kind == _SpotKind.passed,
-                centreY: height / 2,
-                below: !isLast,
-              ),
-            ),
-          ),
-          if (here)
-            Positioned(
-              left: _RowPainter.x - 17,
-              top: height / 2 - 17,
-              child: PositionDot(color: spot.color, radius: 8.5, ring: 17),
-            ),
-          Positioned.fill(
-            left: _RowPainter.textX,
-            child: Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    spot.label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: here ? 19.5 : TypeScale.stop,
-                      height: 1.15,
-                      fontWeight: here ? FontWeight.w700 : FontWeight.w600,
-                      color: spot.kind == _SpotKind.passed
-                          ? palette.textSoft
-                          : palette.text,
-                    ),
-                  ),
-                ),
-                if (spot.note case final note?)
-                  Text(
-                    note,
-                    key: const Key('next_station_minutes'),
-                    semanticsLabel: 'in about $note',
-                    style: TextStyle(
-                      fontSize: TypeScale.label,
-                      height: 1.15,
-                      fontWeight: FontWeight.w600,
-                      color: palette.textSoft,
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-/// One row's piece of the line, and its stop. What is behind the rider is the
-/// line's full colour, what is ahead is paler, so the ride can be read at arm's
-/// length without reading a word of it.
-class _RowPainter extends CustomPainter {
-  const _RowPainter({
-    required this.kind,
-    required this.color,
-    required this.ringColor,
-    required this.palette,
-    required this.above,
-    required this.aboveDone,
-    required this.centreY,
-    required this.below,
-  });
-
-  static const x = 13.0;
-  static const textX = 40.0;
-
-  final _SpotKind kind;
-  final Color color;
-  final Color? ringColor;
-  final Palette palette;
-  final Color? above;
-  final bool aboveDone;
-  final double centreY;
-  final bool below;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    void rail(double from, double to, Color color, {required bool done}) =>
-        canvas.drawLine(
-          Offset(x, from),
-          Offset(x, to),
-          Paint()
-            ..color = done ? color : palette.ahead(color)
-            ..strokeWidth = done ? 4 : 3,
-        );
-    if (above case final above?) rail(0, centreY, above, done: aboveDone);
-    if (below) {
-      rail(centreY, size.height, color, done: kind == _SpotKind.passed);
-    }
-    if (kind == _SpotKind.here) return;
-    final stop = kind == _SpotKind.destination;
-    final centre = Offset(x, centreY);
-    final radius = stop ? 9.5 : 5.0;
-    canvas
-      ..drawCircle(centre, radius, Paint()..color = palette.ground)
-      ..drawCircle(
-        centre,
-        radius,
-        Paint()
-          ..color =
-              ringColor ??
-              (kind == _SpotKind.passed ? color : palette.ahead(color))
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = stop ? 4 : 2.5,
-      );
-  }
-
-  @override
-  bool shouldRepaint(_RowPainter old) =>
-      old.kind != kind ||
-      old.color != color ||
-      old.ringColor != ringColor ||
-      old.palette != palette ||
-      old.above != above ||
-      old.aboveDone != aboveDone ||
-      old.centreY != centreY ||
-      old.below != below;
-}
-
 /// What is on for this ride, and the way to change it.
 ///
 /// EVERY ROW WITH A SWITCH MEANS "YOU MAY CHANGE THIS". The wake row once had
@@ -700,8 +346,16 @@ class _RideControls extends StatelessWidget {
     required this.crowdMode,
     required this.pulseIntervalSeconds,
     required this.onCrowdMode,
-    required this.onOpenSpeed,
+    required this.short,
+    required this.brief,
   });
+
+  /// Little height AND large text: the longest sentence gives up its second
+  /// half so that the rider's own place stays on the screen.
+  final bool brief;
+
+  /// The phone has little height, so the rows close up to their 48 dp floor.
+  final bool short;
 
   final Color color;
   final WakeChoice choice;
@@ -714,7 +368,6 @@ class _RideControls extends StatelessWidget {
   final bool crowdMode;
   final int? pulseIntervalSeconds;
   final ValueChanged<bool> onCrowdMode;
-  final VoidCallback? onOpenSpeed;
 
   /// THE ROW MUST AGREE WITH THE PILL. On the device the first build of the
   /// toggle showed "Wake-up off" directly above "Wake me up, 2 stations before
@@ -734,6 +387,7 @@ class _RideControls extends StatelessWidget {
   /// Keep the digit and the words "station"/"stations before" here: the guard
   /// reads them.
   String get _line => switch (wakeEnabled) {
+    false when brief => 'Off for this journey.',
     false => 'Off for this journey. Stations are still announced.',
     true => switch (choice) {
       WakeChoice.oneStationBefore when chainLength <= 2 =>
@@ -762,11 +416,11 @@ class _RideControls extends StatelessWidget {
       _ControlRow(
         title: 'Wake me up',
         detail: _line,
+        short: short,
         trailing: PulseSwitch(
           key: const Key('wake_switch'),
           value: wakeEnabled,
           onChanged: onWakeEnabled,
-          line: color,
         ),
         // The whole row is the target: a rider on a moving train is aiming with
         // a thumb.
@@ -775,43 +429,31 @@ class _RideControls extends StatelessWidget {
       _ControlRow(
         title: 'Pocket Pulse',
         detail: _pulseLine,
+        short: short,
         trailing: PulseSwitch(
           key: const Key('pulse_switch'),
           value: crowdMode,
           onChanged: onCrowdMode,
-          line: color,
         ),
         onTap: () => onCrowdMode(!crowdMode),
       ),
-      if (onOpenSpeed case final open?)
-        _ControlRow(
-          key: const Key('open_speed'),
-          title: 'Speed',
-          trailing: Transform.translate(
-            offset: const Offset(-1, 0),
-            child: AppIcon(
-              AppGlyph.forward,
-              size: 22,
-              color: context.palette.textSoft,
-            ),
-          ),
-          onTap: open,
-        ),
     ],
   );
 }
 
 class _ControlRow extends StatelessWidget {
   const _ControlRow({
-    super.key,
     required this.title,
     required this.trailing,
     required this.onTap,
-    this.detail,
+    required this.detail,
+    required this.short,
   });
 
+  final bool short;
+
   final String title;
-  final String? detail;
+  final String detail;
   final Widget trailing;
   final VoidCallback onTap;
 
@@ -822,7 +464,8 @@ class _ControlRow extends StatelessWidget {
       onTap: onTap,
       radius: 0,
       child: Container(
-        constraints: BoxConstraints(minHeight: detail == null ? 48 : 54),
+        constraints: BoxConstraints(minHeight: short ? 48 : 54),
+        padding: const EdgeInsets.symmetric(vertical: 4),
         decoration: BoxDecoration(
           border: Border(top: BorderSide(color: palette.hairline)),
         ),
@@ -844,18 +487,24 @@ class _ControlRow extends StatelessWidget {
                       color: palette.text,
                     ),
                   ),
-                  if (detail case final detail?)
-                    Text(
-                      detail,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: TypeScale.small,
-                        height: 1.15,
-                        fontWeight: FontWeight.w600,
-                        color: palette.textSoft,
+                  SettleSize(
+                    alignment: Alignment.topLeft,
+                    child: Swap(
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        detail,
+                        key: ValueKey(detail),
+                        maxLines: 3,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: TypeScale.small,
+                          height: 1.15,
+                          fontWeight: FontWeight.w600,
+                          color: palette.textSoft,
+                        ),
                       ),
                     ),
+                  ),
                 ],
               ),
             ),

@@ -488,17 +488,17 @@ void main() {
     expect(find.text("You've arrived at"), findsOneWidget);
     expect(find.text('Shahad'), findsOneWidget);
 
-    // Carried past. The train rolls on and the app tells them to get off at the
-    // next station instead.
+    // Carried past. The screen turns into the one that says so, and the
+    // station to get off at is the one under the train.
     service.emit(const AlightingAt('ambivli'));
     await tester.pumpAndSettle();
 
-    expect(find.text("You've arrived at"), findsOneWidget);
-    expect(find.text('Ambivli'), findsOneWidget);
-    expect(find.textContaining("You've arrived at Shahad"), findsNothing);
-    // The journey summary still describes the JOURNEY, which was to Shahad.
-    // Only the platform under the rider's feet changed.
-    expect(find.textContaining('→ Shahad'), findsOneWidget);
+    expect(find.text("You've arrived at"), findsNothing);
+    expect(find.textContaining('You passed Shahad'), findsOneWidget);
+    expect(
+      find.textContaining('Get off here,\nat Ambivli', findRichText: true),
+      findsOneWidget,
+    );
   });
 
   testWidgets('a screen born after the pin still names the right platform', (
@@ -517,8 +517,10 @@ void main() {
     service.emit(const DestinationReached());
     await tester.pumpAndSettle();
 
-    expect(find.text("You've arrived at"), findsOneWidget);
-    expect(find.text('Ambivli'), findsOneWidget);
+    expect(
+      find.textContaining('Get off here,\nat Ambivli', findRichText: true),
+      findsOneWidget,
+    );
   });
 
   testWidgets('saving at journey end writes the route the service rode', (

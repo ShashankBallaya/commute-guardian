@@ -21,6 +21,13 @@ class RideHealthNote extends RideHealthAction {
   final String reason;
 }
 
+/// The rider is at [stationId], one stop the wrong way. Null takes it back: they
+/// are on their route again.
+class RideHealthWrongWay extends RideHealthAction {
+  const RideHealthWrongWay(this.stationId);
+  final String? stationId;
+}
+
 /// The handover's edge states (section 4.1) that are notices: GPS_LOST, STALL
 /// and WRONG_DIRECTION.
 ///
@@ -177,6 +184,10 @@ class RideHealth {
   bool _wrongWayArmed = false;
   bool _wrongWayWatchOver = false;
 
+  /// Where the rider was told they are going the wrong way, until they are back
+  /// on the route. The screen stays up for exactly this long.
+  String? _wrongWayAt;
+
   /// OFF_ROUTE has been said. Once is all it gets, like the wrong-way notice.
   bool _offRouteSaid = false;
 
@@ -267,7 +278,11 @@ class RideHealth {
     _lastCrossing ??= now;
     _gpsLost = false;
     if (lat == null || lng == null) return const [];
-    return [..._wrongWayActions(lat, lng), ..._offRouteActions(now, lat, lng)];
+    return [
+      if (origin?.contains(lat, lng) ?? false) ..._backOnRoute(),
+      ..._wrongWayActions(lat, lng),
+      ..._offRouteActions(now, lat, lng),
+    ];
   }
 
   /// WRONG_DIRECTION, decided by PROXIMITY ALONE.
@@ -287,6 +302,15 @@ class RideHealth {
   /// EASTWARD on Trans Harbour while the Central line arrives from the east, so
   /// "moving away from the destination" is the normal shape of a correct ride
   /// for the first several minutes.
+  List<RideHealthAction> _backOnRoute() {
+    if (_wrongWayAt == null) return const [];
+    _wrongWayAt = null;
+    return const [
+      RideHealthNote('back on the route'),
+      RideHealthWrongWay(null),
+    ];
+  }
+
   List<RideHealthAction> _wrongWayActions(double lat, double lng) {
     if (_wrongWayWatchOver) return const [];
     final origin = this.origin;
@@ -303,7 +327,9 @@ class RideHealth {
       if (!pin.contains(lat, lng)) continue;
       // Once is all it gets, whatever the rider does about it.
       _wrongWayWatchOver = true;
+      _wrongWayAt = pin.id;
       return [
+        RideHealthWrongWay(pin.id),
         RideHealthNote('reached ${pin.id}, one stop the wrong way'),
         // It does NOT ask a question. The handover drafted this with
         // notification actions ("Keep Travel Mode running?"), and there is
@@ -381,6 +407,22 @@ class RideHealth {
     String? stationId,
     bool changeHere = false,
     bool endsWatch = false,
+  }) => [
+    // Any station of the chain but the first: they turned round.
+    if (stationId != null && stationId != origin?.id) ..._backOnRoute(),
+    ..._stationPassed(
+      now,
+      stationId: stationId,
+      changeHere: changeHere,
+      endsWatch: endsWatch,
+    ),
+  ];
+
+  List<RideHealthAction> _stationPassed(
+    DateTime now, {
+    required String? stationId,
+    required bool changeHere,
+    required bool endsWatch,
   }) {
     // Any station that is not the origin is proof the train is going the right
     // way: the chain only contains stations between origin and destination, so
@@ -400,6 +442,15 @@ class RideHealth {
     }
 
     final last = _lastCrossing;
+    // STILL CHANGING. A change of train is crossed twice, by its approach and
+    // then its arrival, and on foot by the second station as well. Ending the
+    // pause at the second crossing ran the clock through the wait on the
+    // platform: on 31 Dec 2026 a rider waiting at Thane was told her train was
+    // held up.
+    if (_changing && changeHere) {
+      _lastCrossing = now;
+      return const [];
+    }
     if (_changing) {
       // The segment that spans a change of train describes a walk and a wait,
       // not a train, so it must not enter the median either.

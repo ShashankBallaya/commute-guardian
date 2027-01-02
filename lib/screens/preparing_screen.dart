@@ -554,7 +554,7 @@ class _CheckRow extends StatelessWidget {
                 answered
                     ? (good ? StepMark.done : StepMark.look)
                     : StepMark.waiting,
-                color: color,
+                color: palette.action,
                 palette: palette,
               ),
             ),
@@ -702,7 +702,6 @@ class CannotLocateScreen extends StatelessWidget {
         key: const Key('cannot_locate_retry'),
         label: 'Try again',
         tone: ButtonTone.tint,
-        line: context.palette.line(lineId),
         onTap: onRetry,
       ),
       const SizedBox(height: 12),
@@ -773,7 +772,6 @@ class BackgroundLocationScreen extends StatelessWidget {
           key: const Key('background_location_settings'),
           label: 'Open settings',
           tone: ButtonTone.tint,
-          line: context.palette.line(lineId),
           onTap: onOpenSettings,
         ),
         const SizedBox(height: 12),
@@ -878,15 +876,16 @@ class PreflightScreen extends StatelessWidget {
         AppButton(
           key: const Key('preflight_start'),
           label: 'Start the ride',
-          line: color,
           onTap: onStart,
         ),
         // Crossfades between its three labels. Refuses a second press while it
         // is working or reporting: a control that can be pressed during its own
         // answer invites the rider to press it again and see nothing.
         // Takes no second press while it is answering the first.
+        const SizedBox(height: 10),
         QuietAction(
           key: const Key('preflight_recheck'),
+          framed: true,
           label: recheckState.label,
           onTap: recheckState == RecheckState.idle ? onRecheck : null,
         ),
@@ -1102,7 +1101,7 @@ class _StepRow extends StatelessWidget {
     return CustomPaint(
       painter: MarkPainter(
         step.status == PrepStatus.done ? StepMark.done : StepMark.look,
-        color: color,
+        color: palette.action,
         palette: palette,
         centre: Offset(13, 11 * scale + 1),
         above: above,

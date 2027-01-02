@@ -286,6 +286,26 @@ void main() {
       );
     });
 
+    test('THE WAIT ON THE PLATFORM IS STILL THE CHANGE (31 Dec, Thane)', () {
+      // Thane was crossed twice, by its approach and eight seconds later its
+      // arrival. The second one ended the pause, and nine minutes into the
+      // wait the iPhone said the train was held up.
+      final health = riding();
+      for (final s in [0, 8]) {
+        health.onStationPassed(
+          t0.add(Duration(minutes: 12, seconds: s)),
+          stationId: 'thane',
+          changeHere: true,
+        );
+      }
+      fixesUntil(
+        health,
+        const Duration(minutes: 40),
+        from: const Duration(minutes: 12),
+      );
+      expect(health.onTick(t0.add(const Duration(minutes: 40))), isEmpty);
+    });
+
     test('AFTER THE DESTINATION THERE IS NO TRAIN TO BE HELD UP (22 Jul)', () {
       // The same replay fired at 16:02 on 22 Jul, sixteen minutes after the
       // Shahad overshoot, while the owner was walking home with the ride still
@@ -392,6 +412,40 @@ void main() {
         ),
         isEmpty,
       );
+    });
+
+    test('the screen is told, and told again when they turn round', () {
+      List<String?> told(List<RideHealthAction> actions) => [
+        for (final a in actions)
+          if (a is RideHealthWrongWay) a.stationId,
+      ];
+      List<RideHealthAction> at(RideHealth health, Station station, int min) =>
+          health.onFix(
+            t0.add(Duration(minutes: min)),
+            usable: true,
+            lat: station.lat,
+            lng: station.lng,
+          );
+
+      for (final byStation in [false, true]) {
+        final health = boardingAtDadar();
+        arrive(health, dadar);
+        expect(told(at(health, parel, 4)), ['parel']);
+        expect(told(at(health, parel, 5)), isEmpty);
+        expect(
+          told(
+            byStation
+                ? health.onStationPassed(
+                    t0.add(const Duration(minutes: 9)),
+                    stationId: 'sion',
+                  )
+                : at(health, dadar, 9),
+          ),
+          [null],
+        );
+        // Once is once: nothing is left to take back.
+        expect(told(at(health, dadar, 10)), isEmpty);
+      }
     });
 
     test('A RIDE THAT STARTS AWAY FROM ITS ORIGIN MAKES NO CLAIM', () {

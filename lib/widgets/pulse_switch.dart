@@ -28,15 +28,7 @@ import '../theme/palette.dart';
 /// draw there is already over budget. This spring only runs while a finger is
 /// on it or for the ~0.35 s after release, so it costs nothing on the journey.
 class PulseSwitch extends StatefulWidget {
-  const PulseSwitch({
-    super.key,
-    required this.value,
-    required this.onChanged,
-    this.line,
-  });
-
-  /// The colour it wears when on. Central when the screen has no line.
-  final Color? line;
+  const PulseSwitch({super.key, required this.value, required this.onChanged});
 
   final bool value;
   final ValueChanged<bool> onChanged;
@@ -213,7 +205,7 @@ class _PulseSwitchState extends State<PulseSwitch>
                     painter: _PulseSwitchPainter(
                       t: t,
                       pressed: _pressed,
-                      line: widget.line ?? context.palette.central,
+                      line: context.palette.action,
                       palette: context.palette,
                     ),
                   );

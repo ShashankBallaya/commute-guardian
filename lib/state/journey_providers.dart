@@ -510,26 +510,3 @@ final rideLinesProvider =
         return const [];
       }
     });
-
-/// The line this rider rides most, for the colour of the screens that belong to
-/// no ride (Settings). Null before a first ride.
-///
-/// `autoDispose`, so it is read again each time such a screen opens.
-final mostRiddenLineProvider = FutureProvider.autoDispose<String?>((ref) async {
-  final rides = await ref.watch(appDatabaseProvider).recent(limit: 60);
-  final count = <String, int>{};
-  for (final ride in rides) {
-    final lines = ref.read(
-      rideLinesProvider((
-        from: ride.originId,
-        to: ride.destinationId,
-        via: ride.viaLabel,
-      )),
-    );
-    for (final line in lines) {
-      count[line] = (count[line] ?? 0) + 1;
-    }
-  }
-  if (count.isEmpty) return null;
-  return count.entries.reduce((a, b) => b.value > a.value ? b : a).key;
-});

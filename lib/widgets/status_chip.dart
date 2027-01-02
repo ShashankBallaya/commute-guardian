@@ -35,7 +35,7 @@ class StatusChip extends StatelessWidget {
     final (dotColor, label, station) = switch (state) {
       GpsState.locating => (context.palette.textFaint, 'Locating...', null),
       GpsState.located => (
-        context.palette.central,
+        context.palette.action,
         "You're near: ",
         stationName,
       ),
@@ -111,7 +111,7 @@ class StatusChip extends StatelessWidget {
               boxShadow: state == GpsState.located
                   ? [
                       BoxShadow(
-                        color: context.palette.central.withValues(alpha: 0.4),
+                        color: context.palette.action.withValues(alpha: 0.4),
                         blurRadius: 8,
                         spreadRadius: 2,
                       ),

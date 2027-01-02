@@ -781,6 +781,19 @@ class JourneyPlanner {
   List<(double, double)>? _crossingFor(String nearId, String farId) =>
       walkCrossings['$nearId|$farId'] ?? walkCrossings['$farId|$nearId'];
 
+  /// The end of the line a train from [fromId] to [toId] runs towards, or null
+  /// when no one line has both. This is the name on the train.
+  Station? towards(String fromId, String toId) {
+    for (final line in linesById.values) {
+      final ids = line.stationIds;
+      final from = ids.indexOf(fromId);
+      final to = ids.indexOf(toId);
+      if (from < 0 || to < 0 || from == to) continue;
+      return stationsById[to > from ? ids.last : ids.first];
+    }
+    return null;
+  }
+
   String _directionTerminalId(_Leg leg) {
     final ids = linesById[leg.lineId]!.stationIds;
     final from = ids.indexOf(leg.fromId);

@@ -196,7 +196,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                 : rowCount * 56 +
                       (saved.length < rowCount ? 30 : 0) +
                       (saved.isEmpty ? 0 : 48)) +
-        (resume ? (phoneStopsApps ? 210 : 160) * text : 0) +
+        (resume ? (phoneStopsApps ? 222 : 164) * text : 0) +
         (suggestion == null ? 0 : 80 * text);
 
     return Scaffold(
@@ -283,7 +283,6 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                         error: (_, _) => JourneyPill(
                           key: const Key('new_journey'),
                           label: 'New journey',
-                          line: line,
                           onTap: widget.onNew,
                         ),
                         // KEYED TO JOURNEYS COMPLETED, never to routes saved.
@@ -349,7 +348,6 @@ class _FirstRun extends StatelessWidget {
         JourneyPill(
           key: const Key('start_first_journey'),
           label: 'Start your first journey',
-          line: line,
           onTap: onStart,
         ),
       ],
@@ -528,7 +526,6 @@ class _DestinationsState extends ConsumerState<_Destinations> {
         JourneyPill(
           key: const Key('new_journey'),
           label: 'New journey',
-          line: widget.line,
           onTap: widget.onNew,
         ),
       ],
@@ -581,13 +578,11 @@ class _EditRow extends StatelessWidget {
               ? SmallButton(
                   key: Key('undo_remove_$label'),
                   label: 'Undo',
-                  line: line,
                   onTap: onUndo,
                 )
               : SmallButton(
                   key: Key('remove_$label'),
                   label: 'Remove',
-                  line: line,
                   onTap: onRemove,
                 ),
         ],
@@ -641,17 +636,22 @@ class _ResumeOffer extends StatelessWidget {
             detail: 'Travel Mode stopped before you got there',
             onTap: onResume,
           ),
+          const SizedBox(height: 4),
           QuietAction(
             key: const Key('decline_resume_ride'),
+            framed: true,
             label: 'No, I finished this ride',
             onTap: onDecline,
           ),
-          if (onPhoneSteps case final steps?)
+          if (onPhoneSteps case final steps?) ...[
+            const SizedBox(height: 8),
             QuietAction(
               key: const Key('stopped_ride_steps'),
+              framed: true,
               label: 'Stop this from happening again',
               onTap: steps,
             ),
+          ],
         ],
       ),
     ),

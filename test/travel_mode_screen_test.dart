@@ -4,7 +4,14 @@ import 'package:commute_guardian/data/station_repository.dart';
 import 'package:commute_guardian/models/journey.dart';
 import 'package:commute_guardian/screens/travel_mode_screen.dart';
 import 'package:commute_guardian/widgets/pulse_switch.dart';
+import 'package:commute_guardian/services/arrival_estimate.dart';
+import 'package:commute_guardian/widgets/coach_display.dart';
+import 'package:commute_guardian/widgets/station_line.dart';
+import 'package:commute_guardian/widgets/trip_bar.dart';
+import 'package:commute_guardian/theme/app_theme.dart';
+import 'package:commute_guardian/theme/palette.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// Screen 4, Travel Mode. Frame approved 16 Jul 2026 (v2), built 29 Jul.
@@ -26,6 +33,15 @@ void main() {
   late StationRepository repo;
   late Journey journey;
 
+  // The real font. The desk's own has letters twice as wide, and what fits
+  // beside a name is part of what is tested here.
+  setUpAll(() async {
+    final font = File('assets/fonts/HankenGrotesk.ttf').readAsBytesSync();
+    await (FontLoader(
+      'Hanken Grotesk',
+    )..addFont(Future.value(ByteData.sublistView(font)))).load();
+  });
+
   setUpAll(() {
     repo = StationRepository.parse(
       File(StationRepository.assetPath).readAsStringSync(),
@@ -38,8 +54,11 @@ void main() {
     required int reachedIndex,
     bool atStation = false,
     WakeChoice choice = WakeChoice.oneStationBefore,
-    String? etaLine,
-    int? nextMinutes,
+    RideTiming timing = noTiming,
+    RideTimes times = RideTimes.none,
+    double? kmh,
+    VoidCallback? onOpenMap,
+    bool settle = true,
     bool wakeEnabled = true,
     List<bool>? wakeTaps,
     bool crowdMode = false,
@@ -47,8 +66,14 @@ void main() {
     List<bool>? crowdTaps,
   }) async {
     final ends = <int>[];
+    // A phone, not the 800x600 window a test gets by default.
+    tester.view
+      ..physicalSize = const Size(412, 915)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
     await tester.pumpWidget(
       MaterialApp(
+        theme: commuteGuardianTheme(Palette.dark),
         home: TravelModeScreen(
           wakeEnabled: wakeEnabled,
           onWakeEnabled: (on) => wakeTaps?.add(on),
@@ -59,13 +84,15 @@ void main() {
           reachedIndex: reachedIndex,
           atStation: atStation,
           wakeChoice: choice,
-          etaLine: etaLine,
-          nextMinutes: nextMinutes,
+          timing: timing,
+          times: times,
+          tripBar: (bar) => bar(kmh),
+          onOpenMap: onOpenMap,
           onEndJourney: () => ends.add(1),
         ),
       ),
     );
-    await tester.pumpAndSettle();
+    if (settle) await tester.pumpAndSettle();
     return (ends: ends);
   }
 
@@ -81,17 +108,367 @@ void main() {
     expect(find.text('Kalyan'), findsOneWidget);
   });
 
-  testWidgets('only the next station carries a time', (tester) async {
-    await pump(tester, reachedIndex: 1, nextMinutes: 3);
-    final note = find.byKey(const Key('next_station_minutes'));
-    expect(note, findsOneWidget);
-    expect(
-      tester.getCenter(note).dy,
-      closeTo(tester.getCenter(find.text(journey.chain[2].name)).dy, 3),
+  /// Three minutes a station from now, for the next [ahead] stations.
+  RideTimes known(int passed, {int ahead = 3}) {
+    final now = DateTime.now();
+    return RideTimes(
+      passedIndex: passed,
+      passedAt: now.subtract(const Duration(minutes: 1)),
+      expected: [
+        for (var i = 0; i < journey.chain.length; i++)
+          i > passed && i <= passed + ahead
+              ? now.add(Duration(minutes: 3 * (i - passed), seconds: 5))
+              : null,
+      ],
     );
+  }
+
+  testWidgets('the display names the next station in both languages', (
+    tester,
+  ) async {
+    await pump(
+      tester,
+      reachedIndex: 1,
+      timing: (arrival: null, nextMinutes: 3, held: false),
+    );
+    final display = find.byType(CoachDisplay);
+    Finder inside(String text) => find.descendant(
+      of: display,
+      matching: find.textContaining(text, findRichText: true),
+    );
+    expect(inside(journey.chain[2].name), findsWidgets);
+    expect(inside(journey.chain[2].nameMr), findsWidgets);
+    expect(inside('Next station'), findsWidgets);
+    expect(inside('3 min'), findsWidgets);
 
     await pump(tester, reachedIndex: 1);
-    expect(note, findsNothing);
+    expect(
+      find.textContaining(RegExp(r'\d min$')),
+      findsNothing,
+      reason: 'none known',
+    );
+  });
+
+  testWidgets('a station with a known time shows it, the others show none', (
+    tester,
+  ) async {
+    final times = known(1);
+    await pump(tester, reachedIndex: 1, times: times);
+    String words(DateTime at) =>
+        '${at.hour % 12 == 0 ? 12 : at.hour % 12}:${'${at.minute}'.padLeft(2, '0')}';
+    for (final i in [2, 3, 4]) {
+      final time = find.descendant(
+        of: find.byType(StationLine),
+        matching: find.text(words(times.at(i)!)),
+      );
+      expect(time, findsOneWidget);
+      expect(
+        tester.getCenter(time).dy,
+        closeTo(
+          tester
+              .getCenter(
+                find.descendant(
+                  of: find.byType(StationLine),
+                  matching: find.text(journey.chain[i].name),
+                ),
+              )
+              .dy,
+          3,
+        ),
+      );
+    }
+    // The rider's own clock, the station passed and the three above. No more.
+    expect(
+      find.descendant(
+        of: find.byType(StationLine),
+        matching: find.textContaining(RegExp(r'^\d+:\d\d$')),
+      ),
+      findsNWidgets(5),
+    );
+  });
+
+  group('THE BELL IS WHERE THE ALARM STARTS', () {
+    testWidgets('one station before the stop, with the minutes left', (
+      tester,
+    ) async {
+      final before = journey.chain.length - 2;
+      await pump(tester, reachedIndex: before - 2, times: known(before - 2));
+      expect(find.text('Wakes you in 6 min'), findsOneWidget);
+      expect(
+        tester.getCenter(find.text('Wakes you in 6 min')).dy,
+        closeTo(tester.getCenter(find.text(journey.chain[before].name)).dy, 20),
+      );
+    });
+
+    testWidgets('no minutes are promised when none are known', (tester) async {
+      await pump(tester, reachedIndex: 2);
+      expect(find.text('Wakes you here'), findsOneWidget);
+      expect(find.textContaining('Wakes you in'), findsNothing);
+    });
+
+    testWidgets('it goes when the alarm is off', (tester) async {
+      await pump(tester, reachedIndex: 2, wakeEnabled: false);
+      expect(find.textContaining('Wakes you'), findsNothing);
+    });
+
+    testWidgets('a change of trains has its own', (tester) async {
+      final change = repo.planner.plan(
+        originId: 'ghansoli',
+        destinationId: 'kalyan',
+      );
+      expect(change.interchanges, hasLength(1));
+      tester.view
+        ..physicalSize = const Size(412, 1400)
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: TravelModeScreen(
+            wakeEnabled: true,
+            onWakeEnabled: _ignore,
+            crowdMode: false,
+            pulseIntervalSeconds: 180,
+            onCrowdMode: _ignore,
+            journey: change,
+            reachedIndex: 0,
+            wakeChoice: WakeChoice.oneStationBefore,
+            onEndJourney: () {},
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Wakes you here'), findsNWidgets(2));
+      expect(find.text('Change here'), findsOneWidget);
+
+      // On the way to the change the display has the colour of the train the
+      // rider is on, as the count above it does.
+      final at = change.chain.indexWhere(
+        (s) => s.id == change.interchanges.single.stationId,
+      );
+      Future<Color> display(int reached) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: TravelModeScreen(
+              wakeEnabled: true,
+              onWakeEnabled: _ignore,
+              crowdMode: false,
+              pulseIntervalSeconds: 180,
+              onCrowdMode: _ignore,
+              journey: change,
+              linesById: repo.linesById,
+              reachedIndex: reached,
+              wakeChoice: WakeChoice.oneStationBefore,
+              onEndJourney: () {},
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        return tester.widget<CoachDisplay>(find.byType(CoachDisplay)).color;
+      }
+
+      final before = await display(at - 2);
+      expect(await display(at - 1), before);
+      expect(await display(at), isNot(before));
+    });
+  });
+
+  group('THE TRIP BAR', () {
+    testWidgets('speed, time left, and a tap that opens the rest', (
+      tester,
+    ) async {
+      var opened = 0;
+      await pump(
+        tester,
+        reachedIndex: 2,
+        kmh: 72,
+        timing: (arrival: (from: 12, to: 16), nextMinutes: 3, held: false),
+        onOpenMap: () => opened++,
+      );
+      expect(find.text('72'), findsOneWidget);
+      expect(find.text('12 to 16 min'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('open_map')));
+      expect(opened, 1);
+    });
+
+    testWidgets('no reading is not a standing train', (tester) async {
+      await pump(tester, reachedIndex: 2);
+      expect(find.text('Waiting'), findsOneWidget);
+      expect(find.text('Stopped'), findsNothing);
+      expect(find.textContaining(' km'), findsOneWidget, reason: 'distance');
+    });
+
+    testWidgets('the distance follows the train within its leg', (
+      tester,
+    ) async {
+      // Close enough to be written in tenths.
+      final near = journey.chain.length - 3;
+      String shown() => tester
+          .widget<Text>(
+            find
+                .descendant(
+                  of: find.byType(TripBar),
+                  matching: find.textContaining(' km'),
+                )
+                .first,
+          )
+          .data!;
+      await pump(tester, reachedIndex: near);
+      final atStation = double.parse(shown().split(' ').first);
+      await pump(
+        tester,
+        reachedIndex: near,
+        times: RideTimes(kmLeft: atStation - 0.5),
+      );
+      expect(
+        double.parse(shown().split(' ').first),
+        closeTo(atStation - 0.5, 0.06),
+      );
+      // A value left over from the last leg cannot stretch this one.
+      await pump(
+        tester,
+        reachedIndex: near,
+        times: const RideTimes(kmLeft: 500),
+      );
+      expect(double.parse(shown().split(' ').first), atStation);
+    });
+
+    testWidgets('a moving number is never called "Stopped"', (tester) async {
+      await pump(tester, reachedIndex: 2, kmh: 72);
+      await pump(tester, reachedIndex: 2, kmh: 0, settle: false);
+      for (var i = 0; i < 40; i++) {
+        await tester.pump(const Duration(milliseconds: 20));
+        if (find.text('0').evaluate().isEmpty) {
+          expect(find.text('Stopped'), findsNothing);
+        }
+      }
+      expect(find.text('Stopped'), findsOneWidget);
+    });
+  });
+
+  testWidgets('the list comes back to the rider by itself', (tester) async {
+    final long = repo.planner.plan(originId: 'kalyan', destinationId: 'csmt');
+    tester.view
+      ..physicalSize = const Size(360, 640)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: commuteGuardianTheme(Palette.dark),
+        home: TravelModeScreen(
+          wakeEnabled: true,
+          onWakeEnabled: _ignore,
+          crowdMode: false,
+          pulseIntervalSeconds: 180,
+          onCrowdMode: _ignore,
+          journey: long,
+          reachedIndex: 2,
+          wakeChoice: WakeChoice.oneStationBefore,
+          onEndJourney: () {},
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final here = find.text('You are here');
+    final at = tester.getTopLeft(here);
+    await tester.drag(here, const Offset(0, -300));
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(here).dy, lessThan(at.dy - 100));
+    await tester.pump(const Duration(seconds: 7));
+    expect(tester.getTopLeft(here).dy, lessThan(at.dy - 100));
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pumpAndSettle();
+    expect(tester.getTopLeft(here), at);
+  });
+
+  testWidgets('between two estimates the minutes come from the clock times', (
+    tester,
+  ) async {
+    await pump(tester, reachedIndex: 2, times: known(2));
+    expect(
+      find.descendant(
+        of: find.byType(CoachDisplay),
+        matching: find.textContaining('3 min', findRichText: true),
+      ),
+      findsWidgets,
+    );
+  });
+
+  group('A STATION PASSES', () {
+    testWidgets('no two names sit on top of each other on the way', (
+      tester,
+    ) async {
+      for (final (from, to, at) in [(2, 3, true), (3, 3, false)]) {
+        await pump(tester, reachedIndex: from, atStation: !at);
+        await pump(tester, reachedIndex: to, atStation: at, settle: false);
+        for (var ms = 0; ms <= 440; ms += 20) {
+          await tester.pump(const Duration(milliseconds: 20));
+          final seen = <(String, Rect)>[];
+          for (final element
+              in find
+                  .descendant(
+                    of: find.byType(StationLine),
+                    matching: find.byType(Opacity),
+                  )
+                  .evaluate()) {
+            final row = element.widget as Opacity;
+            if (row.opacity < 0.35) continue;
+            final text = find.descendant(
+              of: find.byWidget(row),
+              matching: find.byType(Text),
+            );
+            if (text.evaluate().isEmpty) continue;
+            seen.add((
+              tester.widget<Text>(text.first).data!,
+              tester.getRect(text.first).deflate(4),
+            ));
+          }
+          for (var i = 0; i < seen.length; i++) {
+            for (var j = i + 1; j < seen.length; j++) {
+              expect(
+                seen[i].$2.overlaps(seen[j].$2),
+                isFalse,
+                reason: '${seen[i].$1} on ${seen[j].$1} at $ms ms',
+              );
+            }
+          }
+        }
+      }
+    });
+
+    testWidgets('another one in the middle of the move breaks nothing', (
+      tester,
+    ) async {
+      await pump(tester, reachedIndex: 2);
+      for (final (index, at) in [(3, true), (3, false), (4, true), (5, true)]) {
+        await pump(tester, reachedIndex: index, atStation: at, settle: false);
+        await tester.pump(const Duration(milliseconds: 90));
+      }
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.text('5 stations passed'), findsOneWidget);
+      expect(find.text('You are here'), findsNothing);
+    });
+
+    testWidgets('nothing travels when the phone removes animations', (
+      tester,
+    ) async {
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(disableAnimations: true);
+      addTearDown(
+        tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
+      );
+      await pump(tester, reachedIndex: 2);
+      await pump(tester, reachedIndex: 3, atStation: true, settle: false);
+      await tester.pump(const Duration(milliseconds: 1));
+      final name = find.descendant(
+        of: find.byType(StationLine),
+        matching: find.text(journey.chain[4].name),
+      );
+      final at = tester.getTopLeft(name);
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(name), at);
+      expect(tester.takeException(), isNull);
+    });
   });
 
   testWidgets('one station left reads "station", not "stations"', (
@@ -182,17 +559,12 @@ void main() {
     expect(find.bySemanticsLabel('Kalyan, your stop'), findsOneWidget);
   });
 
-  testWidgets('THERE IS NO ETA, and no invented one either', (tester) async {
-    // Scoped to Phase 3 on 29 Jul. A wrong arrival time on this screen is worse
-    // than none: the whole product is a promise about when to wake up.
+  testWidgets('NO TIME IS INVENTED when none is known', (tester) async {
+    // A wrong arrival time on this screen is worse than none: the whole product
+    // is a promise about when to wake up.
     await pump(tester, reachedIndex: 2);
-    expect(find.textContaining('estimate'), findsNothing);
-    expect(find.textContaining('Arriving'), findsNothing);
-  });
-
-  testWidgets('the ETA seam renders when Phase 3 fills it', (tester) async {
-    await pump(tester, reachedIndex: 2, etaLine: 'Arriving 19:52 (estimate)');
-    expect(find.text('Arriving 19:52 (estimate)'), findsOneWidget);
+    expect(find.textContaining(RegExp(r'\d min$')), findsNothing);
+    expect(find.text('to your stop'), findsOneWidget);
   });
 
   group('THE WAKE CARD STATES THE RULE, it does not offer a choice', () {

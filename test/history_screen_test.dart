@@ -77,12 +77,12 @@ void main() {
     // OUTSIDE the bullet run so it can carry its own emphasis.
     expect(
       find.textContaining(
-        'Wed 22 Jul • 19:24 • 8 stations',
+        'Wed 22 Jul • 7:24 pm • 8 stations',
         findRichText: true,
       ),
       findsOneWidget,
     );
-    expect(find.textContaining('reached', findRichText: true), findsOneWidget);
+    expect(find.textContaining('Reached', findRichText: true), findsOneWidget);
   });
 
   testWidgets('a reached ride stays quiet and an early end does not', (
@@ -115,8 +115,8 @@ void main() {
     Color? outcomeColour(String label) =>
         tester.widget<Text>(find.text(label)).style?.color;
 
-    final reached = outcomeColour('reached');
-    final endedEarly = outcomeColour('ended early');
+    final reached = outcomeColour('Reached');
+    final endedEarly = outcomeColour('Ended early');
     expect(reached, isNotNull);
     expect(endedEarly, isNotNull);
     // Dark is the default, so brighter is lighter.
@@ -144,13 +144,13 @@ void main() {
 
     expect(
       find.textContaining(
-        'Thu 23 Jul • 14:55 • 2 stations',
+        'Thu 23 Jul • 2:55 pm • 2 stations',
         findRichText: true,
       ),
       findsOneWidget,
     );
     expect(
-      find.textContaining('ended early', findRichText: true),
+      find.textContaining('Ended early', findRichText: true),
       findsOneWidget,
     );
     expect(find.text('4 min'), findsOneWidget);
@@ -215,8 +215,8 @@ void main() {
         .where((s) => s.contains('•'))
         .toList();
     expect(meta, hasLength(2));
-    expect(meta.first, contains('15:04'));
-    expect(meta.last, contains('14:55'));
+    expect(meta.first, contains('3:04 pm'));
+    expect(meta.last, contains('2:55 pm'));
   });
 
   testWidgets('an hour-long ride reads in hours', (tester) async {
@@ -274,7 +274,7 @@ void main() {
 
     expect(
       find.textContaining(
-        'Sat 12 Sep • 10:02 • 20 stations • via Thane',
+        'Sat 12 Sep • 10:02 am • 20 stations • via Thane',
         findRichText: true,
       ),
       findsOneWidget,
@@ -308,7 +308,7 @@ void main() {
     expect(find.textContaining(' • via ', findRichText: true), findsNothing);
     expect(
       find.textContaining(
-        'Tue 28 Jul • 21:34 • 2 stations',
+        'Tue 28 Jul • 9:34 pm • 2 stations',
         findRichText: true,
       ),
       findsOneWidget,

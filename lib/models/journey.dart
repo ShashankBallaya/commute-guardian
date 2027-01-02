@@ -95,6 +95,19 @@ class Journey {
 
   final String originStationId;
 
+  /// Whether the rider changes trains at [stationId]. A change on foot has two
+  /// stations, and the wait for the next train is at the second.
+  bool isChangeStation(String stationId) {
+    final at = chain.indexWhere((s) => s.id == stationId);
+    return interchanges.any(
+      (i) =>
+          i.stationId == stationId ||
+          (i.walkToStationName != null &&
+              at > 0 &&
+              chain[at - 1].id == i.stationId),
+    );
+  }
+
   /// Where the rider alights. Announced as an arrival, not a passing ping.
   ///
   /// THE PLANNER MAY CHOOSE THIS, and it is not always what the rider tapped.

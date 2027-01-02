@@ -33,6 +33,7 @@ class FakeRideServiceClient implements RideServiceClient {
     this.wakeLadderLive = false,
     this.windDownLive = false,
     this.alightStationId,
+    this.wrongWayStationId,
     this.routeChainIds,
   });
 
@@ -77,6 +78,15 @@ class FakeRideServiceClient implements RideServiceClient {
   /// Where the rider gets off, null for the destination they picked. Only an
   /// overshoot moves it.
   String? alightStationId;
+
+  /// One stop the wrong way, null on the route.
+  String? wrongWayStationId;
+
+  @override
+  Future<void> dismissWrongWay() async {
+    commands.add('dismissWrongWay');
+    wrongWayStationId = null;
+  }
 
   /// Every command the screen sent, in order, for assertions.
   final List<String> commands = [];
@@ -178,6 +188,7 @@ class FakeRideServiceClient implements RideServiceClient {
     wakeLadderLive: wakeLadderLive,
     windDownLive: windDownLive,
     alightStationId: alightStationId,
+    wrongWayStationId: wrongWayStationId,
     routeChainIds: routeChainIds,
   );
 
@@ -240,6 +251,8 @@ class FakeRideServiceClient implements RideServiceClient {
     // start further down the chain than a real one does.
     reachedIndex = -1;
     atStation = false;
+    alightStationId = null;
+    wrongWayStationId = null;
     // The real flag is written by the SERVICE isolate at onStart, and this fake
     // stands in for the whole boundary, so it has to do the same: a fake that
     // started rides without it would let a test prove a resume works while the

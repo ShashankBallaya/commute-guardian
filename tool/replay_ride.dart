@@ -177,6 +177,8 @@ void main(List<String> args) {
       final line = switch (action) {
         RideHealthSpeak(:final text) => 'speak     $text',
         RideHealthNote(:final reason) => 'note      $reason',
+        RideHealthWrongWay(:final stationId) =>
+          'wrong way ${stationId ?? 'over'}',
       };
       if (action is RideHealthSpeak) healthSpoken++;
       stdout.writeln('${stamp(at)}  HEALTH    $line');
@@ -262,9 +264,7 @@ void main(List<String> args) {
         health.onStationPassed(
           at,
           stationId: a.stationId,
-          changeHere: journey.interchanges.any(
-            (i) => i.stationId == a.stationId,
-          ),
+          changeHere: journey.isChangeStation(a.stationId),
           endsWatch:
               a.kind == AnnouncementKind.overshoot ||
               (a.kind == AnnouncementKind.arrival &&

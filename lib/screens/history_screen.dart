@@ -6,6 +6,7 @@ import '../state/journey_providers.dart';
 import '../state/ride_providers.dart';
 import '../theme/palette.dart';
 import '../theme/type_scale.dart';
+import '../widgets/station_line.dart' show dayClockWords;
 import '../widgets/route_glyph.dart';
 import '../widgets/screen_header.dart';
 
@@ -154,7 +155,7 @@ class _RideRow extends ConsumerWidget {
             ],
           ),
           const SizedBox(height: 2),
-          Text(metaLine(ride), style: small),
+          Text(metaLine(context, ride), style: small),
           const SizedBox(height: 6),
           Row(
             children: [
@@ -204,7 +205,7 @@ String durationLabel(DateTime startedAt, DateTime endedAt) {
 /// Bullet separators and no dashes, per the copy rule. The time is when the
 /// ride ENDED, which is what the debug sheet has always shown and what the
 /// approved frame's numbers were taken from.
-String metaLine(JourneyRecord ride) {
+String metaLine(BuildContext context, JourneyRecord ride) {
   const days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
   const months = [
     'Jan',
@@ -222,8 +223,6 @@ String metaLine(JourneyRecord ride) {
   ];
   final t = ride.endedAt;
   final day = days[t.weekday - 1];
-  final hh = t.hour.toString().padLeft(2, '0');
-  final mm = t.minute.toString().padLeft(2, '0');
   final stations = ride.stationCount == 1
       ? '1 station'
       : '${ride.stationCount} stations';
@@ -233,7 +232,7 @@ String metaLine(JourneyRecord ride) {
   final via = ride.viaLabel;
   return [
     '$day ${t.day} ${months[t.month - 1]}',
-    '$hh:$mm',
+    dayClockWords(context, t),
     stations,
     ?via,
   ].join(' • ');
@@ -248,7 +247,7 @@ String outcomeLabel(JourneyRecord ride) {
     wokenAt: ride.wokenAtName,
   );
   return [
-    ride.reachedDestination ? 'reached' : 'ended early',
+    ride.reachedDestination ? 'Reached' : 'Ended early',
     if (alarm != null) alarm[0].toLowerCase() + alarm.substring(1),
   ].join(' • ');
 }

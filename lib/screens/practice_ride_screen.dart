@@ -18,6 +18,8 @@ import '../state/settings_providers.dart';
 import '../theme/motion.dart';
 import '../theme/palette.dart';
 import '../theme/type_scale.dart';
+import '../widgets/coach_display.dart';
+import '../widgets/stations_to_go.dart';
 import '../widgets/app_buttons.dart';
 import '../widgets/app_icon.dart';
 import '../widgets/balanced_text.dart';
@@ -103,7 +105,7 @@ class _PracticeRideScreenState extends ConsumerState<PracticeRideScreen>
     // The rider sees the train at Thane first, then sees it leave.
     _depart = Timer(const Duration(milliseconds: 700), () {
       if (!mounted) return;
-      setState(() => _train = 1);
+      setState(() => _train = 0.75);
       _hear(PracticeSound.kalwa);
     });
   }
@@ -401,7 +403,7 @@ class _PracticeRideScreenState extends ConsumerState<PracticeRideScreen>
       // lock's own edge in line with the words.
       Transform.translate(
         offset: const Offset(-9, 0),
-        child: AppIcon(AppGlyph.lock, size: 56, color: context.palette.central),
+        child: AppIcon(AppGlyph.lock, size: 56, color: context.palette.action),
       ),
       const SizedBox(height: 22),
       const _Heading('Now lock your phone'),
@@ -472,7 +474,7 @@ class _PracticeRideScreenState extends ConsumerState<PracticeRideScreen>
           height: 48,
           alignment: Alignment.center,
           decoration: BoxDecoration(
-            color: context.palette.central,
+            color: context.palette.action,
             shape: BoxShape.circle,
           ),
           child: AppIcon(
@@ -729,7 +731,7 @@ class _FixRow extends StatelessWidget {
           ),
           if (done) ...[
             const SizedBox(width: 12),
-            AppIcon(AppGlyph.check, color: palette.central, weight: 2.6),
+            AppIcon(AppGlyph.check, color: palette.action, weight: 2.6),
           ],
           if (action case final action?) ...[
             const SizedBox(width: 12),
@@ -749,6 +751,7 @@ class _Line extends StatelessWidget {
   final double train;
 
   static const _names = ['Thane', 'Kalwa', 'Mumbra', 'Diva'];
+  static const _namesMr = ['ठाणे', 'कळवा', 'मुंब्रा', 'दिवा'];
 
   @override
   Widget build(BuildContext context) {
@@ -757,44 +760,15 @@ class _Line extends StatelessWidget {
     final still = MediaQuery.disableAnimationsOf(context);
     final row = MediaQuery.textScalerOf(context).scale(46);
     final left = _names.length - 1 - train.floor();
+    final next = (train.floor() + 1).clamp(0, _names.length - 1);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Semantics(
-          label: '$left stations to go',
-          excludeSemantics: true,
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.baseline,
-            textBaseline: TextBaseline.alphabetic,
-            children: [
-              Swap(
-                alignment: Alignment.bottomLeft,
-                child: Text(
-                  '$left',
-                  key: ValueKey(left),
-                  style: TextStyle(
-                    fontSize: TypeScale.hero,
-                    height: 1.1,
-                    fontWeight: FontWeight.w600,
-                    color: color,
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                  ),
-                ),
-              ),
-              const SizedBox(width: 12),
-              Flexible(
-                child: Text(
-                  'stations to go',
-                  style: TextStyle(
-                    fontSize: TypeScale.button,
-                    fontWeight: FontWeight.w600,
-                    color: palette.textSoft,
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
+        // The same two things as on a real ride, or the practice would teach a
+        // screen the rider never meets.
+        StationsToGo(stationsRemaining: left, color: color),
+        const SizedBox(height: 4),
+        CoachDisplay(name: _names[next], nameMr: _namesMr[next], color: color),
         const SizedBox(height: 12),
         TweenAnimationBuilder<double>(
           tween: Tween(end: train),
@@ -953,7 +927,7 @@ class _SoundMarkState extends State<_SoundMark>
   Widget build(BuildContext context) => RepaintBoundary(
     child: CustomPaint(
       size: const Size(30, 28),
-      painter: _BarsPainter(_beat, context.palette.central),
+      painter: _BarsPainter(_beat, context.palette.action),
     ),
   );
 }

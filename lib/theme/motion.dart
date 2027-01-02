@@ -36,6 +36,10 @@ abstract final class Motion {
   /// Leaving is faster than arriving. The rider has already moved on.
   static const exit = Duration(milliseconds: 120);
 
+  /// The rider's place moving along the line, once every few minutes. Longer
+  /// than anything a thumb waits for, because nothing waits for it.
+  static const move = Duration(milliseconds: 420);
+
   /// Between two items that arrive together.
   static const stagger = Duration(milliseconds: 40);
 

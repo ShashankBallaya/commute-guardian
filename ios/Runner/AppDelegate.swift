@@ -86,6 +86,7 @@ import flutter_foreground_task
       // Same reason: the SERVICE is what arms and disarms the lifeline, because
       // the service owns both edges of a ride. See registerRelaunchChannel.
       registerRelaunchChannel(with: registry)
+      registerRideCardChannel(with: registry)
     }
     // BEFORE super, and before any Dart runs. This is the only moment the
     // launch options are on offer, and the answer they carry ("iOS started this
@@ -101,6 +102,7 @@ import flutter_foreground_task
     // isolate left, so the process iOS wakes has only this one, and the whole
     // decision is taken here.
     registerRelaunchChannel(with: engineBridge.pluginRegistry)
+    registerRideCardChannel(with: engineBridge.pluginRegistry)
 
     guard let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "media_ack") else {
       return

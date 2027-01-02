@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:io' show Platform;
 
+import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 
 import '../models/app_settings.dart';
@@ -7,8 +9,11 @@ import '../services/analytics.dart';
 import '../services/crash_reporting.dart';
 import '../services/geofence_chain_service.dart';
 import '../services/relaunch_lifeline.dart';
+import '../services/reported_speed.dart';
 import '../services/arrival_estimate.dart';
+import '../services/ride_card.dart';
 import '../services/ride_notification.dart';
+import '../services/ride_numbers.dart';
 
 /// Entry point the foreground service isolate calls to install the handler.
 /// Must stay top-level (or static) per flutter_foreground_task's contract.
@@ -331,6 +336,11 @@ const windDownWindowKey = 'wind_down_window_s';
 /// told to alight at Ambivli is not congratulated on arriving at Shahad.
 const alightStationKey = 'alight_station_id';
 
+/// The station one stop the wrong way that the rider reached, and when (ms).
+/// Empty when they are on their route, or said this is their train.
+const wrongWayStationKey = 'wrong_way_station_id';
+const wrongWayAtKey = 'wrong_way_at_ms';
+
 /// Native call state from iOS CallKit, forwarded main isolate -> service.
 /// Android has no counterpart and does not need one: there the audio session
 /// already reports a real call, because the ringtone interrupts us.
@@ -362,26 +372,22 @@ class GeofenceTaskHandler extends TaskHandler {
   /// with it. The rider's only remaining option was ending the whole journey.
   ///
   /// Android shows at most three actions, which is exactly the worst case here.
-  void _updateNotificationButtons() {
-    FlutterForegroundTask.updateService(
-      notificationButtons: [
-        if (_wakeLadderLive)
-          const NotificationButton(id: wakeAckButtonId, text: "I'm awake"),
-        if (_windDownLive) ...const [
-          NotificationButton(id: windDownEndNowId, text: 'End now'),
-          NotificationButton(id: windDownExtendId, text: 'Extend 10 min'),
-        ],
-      ],
-    );
-  }
+  List<NotificationButton> get _buttons => [
+    if (_wakeLadderLive)
+      const NotificationButton(id: wakeAckButtonId, text: "I'm awake"),
+    if (_windDownLive) ...const [
+      NotificationButton(id: windDownEndNowId, text: 'End now'),
+      NotificationButton(id: windDownExtendId, text: 'Extend 10 min'),
+    ],
+  ];
+
+  void _updateNotificationButtons() => _updateNotification(buttons: true);
 
   /// Rewrites the ongoing notification's second line as the ride moves.
   ///
-  /// C5's CHEAP HALF. One notification was set at Start, "Shahad to Karjat",
-  /// and never touched again, so a locked phone said the same thing at Shahad
-  /// as at Parel a hundred minutes later. The plugin owns this notification on
-  /// BOTH platforms, so this is the iPhone lock screen too, and it costs no
-  /// macOS run: no Kotlin, no Swift, no pbxproj.
+  /// The plugin owns this notification on both platforms. On top of it,
+  /// [RideCard] draws the ride as a line: the progress notification of
+  /// Android 16 and the lock screen card of an iPhone.
   ///
   /// THE BUTTONS ARE NOT TOUCHED HERE, and that is not an oversight. This app
   /// learned on 30 Jul 2026 that the notification's actions are the only ack a
@@ -394,26 +400,74 @@ class GeofenceTaskHandler extends TaskHandler {
   /// the buttons, and [_updateNotificationButtons] keeps the text, so the two
   /// callers are independent by the plugin's own construction rather than by
   /// our timing.
-  void _updateNotificationText() {
+  void _updateNotificationText() => _updateNotification();
+
+  void _updateNotification({bool buttons = false}) {
     final chain = _chain;
     if (chain == null) return;
+    final stations = chain.chain;
+    final bells = chain.wakeEnabled
+        ? wakeStations(stations, chain.changeStationIds, _reachedIndex)
+        : const <int>{};
     final words = _wakeLadderLive
-        ? wakeNotification(chain.chain, _wakeStationId, chain.language)
+        ? wakeNotification(stations, _wakeStationId, chain.language)
         : rideNotification(
-            chain: chain.chain,
+            chain: stations,
             reachedIndex: _reachedIndex,
             atStation: _atStation,
             language: chain.language,
             arrival: _timing.arrival,
+            nextMinutes: _timing.nextMinutes,
             held: _timing.held,
+            wakesAt: bells.firstOrNull,
+            changes: chain.changeStationIds,
+            carriedTo: chain.carriedTo,
           );
-    if (words.text.isEmpty || words == _shownWords) return;
-    _shownWords = words;
-    FlutterForegroundTask.updateService(
-      notificationTitle: words.title,
-      notificationText: words.text,
+    if (words.text.isEmpty && !buttons) return;
+    final card = RideCard.of(
+      words: words,
+      chain: stations,
+      language: chain.language,
+      reachedIndex: _reachedIndex,
+      atStation: _atStation,
+      timing: _timing,
+      times: _times,
+      legs: chain.legs,
+      bells: bells,
+      waking: _wakeLadderLive,
+      buttons: _buttons.length,
+      carriedTo: chain.carriedTo,
     );
+    if (!buttons && mapEquals(card, _shownCard)) return;
+    final changedWords = words != _shownWords;
+    _shownCard = card;
+    _shownWords = words;
+    final shownButtons = _buttons;
+    // ONE AT A TIME. Two that overlap could leave the older words on the
+    // phone, or take a live "I'm awake" off it.
+    _notifying = _notifying
+        .then((_) async {
+          final drawn = buttons ? CardDrawn.no : await RideCard.show(card);
+          if (drawn == CardDrawn.yes) return;
+          if (drawn == CardDrawn.gone) {
+            // The rider swiped it away. It comes back with the alarm, whose
+            // buttons are a reason, and not with every minute.
+            return;
+          }
+          if (changedWords || buttons) {
+            await FlutterForegroundTask.updateService(
+              notificationTitle: words.text.isEmpty ? null : words.title,
+              notificationText: words.text.isEmpty ? null : words.text,
+              notificationButtons: buttons ? shownButtons : null,
+            );
+          }
+          if (buttons) await RideCard.show(card);
+        })
+        .catchError((Object _) {});
   }
+
+  Future<void> _notifying = Future.value();
+  Map<String, Object?>? _shownCard;
 
   int _reachedIndex = -1;
   bool _atStation = false;
@@ -447,6 +501,9 @@ class GeofenceTaskHandler extends TaskHandler {
     final chain = _chain;
     final legMinutes = _legMinutes;
     if (chain == null || legMinutes == null || chain.chain.isEmpty) return;
+    // One wild fix takes nothing off the screen. Ninety seconds without a good
+    // one does, below.
+    if (accuracyM > ArrivalEstimate.maxAccuracyM) return;
     final estimate = _estimate ??= ArrivalEstimate(
       chain: chain.chain,
       legMinutes: legMinutes,
@@ -462,12 +519,34 @@ class GeofenceTaskHandler extends TaskHandler {
         atStation: _atStation,
       ),
     );
+    _showTimes(estimate.times);
     // With no fixes the train's place is not known, so the number goes too.
     _arrivalStale?.cancel();
-    _arrivalStale = Timer(
-      const Duration(seconds: 90),
-      () => _showArrival(noTiming),
-    );
+    _arrivalStale = Timer(const Duration(seconds: 90), () {
+      _showArrival(noTiming);
+      _showTimes(
+        RideTimes(
+          passedIndex: _times.passedIndex,
+          passedAt: _times.passedAt,
+          kmLeft: _times.kmLeft,
+        ),
+      );
+    });
+  }
+
+  RideTimes _times = RideTimes.none;
+
+  void _showTimes(RideTimes times) {
+    if (times == _times) return;
+    _times = times;
+    int millis(DateTime? at) => at?.millisecondsSinceEpoch ?? 0;
+    FlutterForegroundTask.sendDataToMain({
+      'stationTimes': [for (final at in times.expected) millis(at)],
+      'passedIndex': times.passedIndex ?? -1,
+      'passedAt': millis(times.passedAt),
+      'kmLeft': times.kmLeft,
+    });
+    _updateNotificationText();
   }
 
   void _showArrival(RideTiming timing) {
@@ -513,6 +592,9 @@ class GeofenceTaskHandler extends TaskHandler {
     // store cannot leave a flag behind that outlives it and offers to resume a
     // ride that never had a route. See [rideInFlightKey].
     await writeRideInFlight(true);
+    // A service the phone restarted has forgotten that it said this, so nothing
+    // would ever take it back.
+    await FlutterForegroundTask.saveData(key: wrongWayStationKey, value: '');
     final sarvamGreeting =
         await FlutterForegroundTask.getData<bool>(key: sarvamGreetingKey) ??
         false;
@@ -568,6 +650,15 @@ class GeofenceTaskHandler extends TaskHandler {
           value: reachedIndex,
         );
         FlutterForegroundTask.saveData(key: atStationKey, value: atStation);
+        if (reachedIndex != _reachedIndex) {
+          // The screen drops its minutes at a new station, so the next estimate
+          // must cross even when it happens to be the same number.
+          _timing = (
+            arrival: _timing.arrival,
+            nextMinutes: null,
+            held: _timing.held,
+          );
+        }
         _reachedIndex = reachedIndex;
         _atStation = atStation;
         _updateNotificationText();
@@ -622,7 +713,11 @@ class GeofenceTaskHandler extends TaskHandler {
           // at the boundary, so nothing downstream carries the knowledge. It
           // was already on every fix the service saw and was simply dropped
           // here until 18 Aug 2026.
-          'fixSpeedMs': location.speed,
+          'fixSpeedMs': reportedSpeedMs(
+            speed: location.speed,
+            speedAccuracy: location.speedAccuracy,
+            isAndroid: Platform.isAndroid,
+          ),
         });
         _estimateArrival(
           location.latitude,
@@ -658,6 +753,19 @@ class GeofenceTaskHandler extends TaskHandler {
       onAlightingAt: (stationId) {
         FlutterForegroundTask.sendDataToMain({'alightStationId': stationId});
         FlutterForegroundTask.saveData(key: alightStationKey, value: stationId);
+        _updateNotificationText();
+      },
+      onWrongWay: (stationId) {
+        final at = DateTime.now().millisecondsSinceEpoch;
+        FlutterForegroundTask.sendDataToMain({
+          'wrongWayStationId': stationId ?? '',
+          'wrongWayAtMs': at,
+        });
+        FlutterForegroundTask.saveData(key: wrongWayAtKey, value: at);
+        FlutterForegroundTask.saveData(
+          key: wrongWayStationKey,
+          value: stationId ?? '',
+        );
       },
       onAutoOff: () => _autoOff(),
     );
@@ -782,6 +890,7 @@ class GeofenceTaskHandler extends TaskHandler {
   @override
   Future<void> onDestroy(DateTime timestamp, bool isTimeout) async {
     _arrivalStale?.cancel();
+    unawaited(RideCard.end());
     // onDestroy covers the rider holding End, the OS reclaiming the
     // service, and a timeout. Only the first is the rider's doing, but
     // the handler cannot tell them apart, so the line stays honest about
@@ -846,6 +955,8 @@ class GeofenceTaskHandler extends TaskHandler {
         _chain?.setWakeEnabled(
           message.substring(wakeEnabledPrefix.length) == 'true',
         );
+        // The lock screen names the station the alarm starts at.
+        _updateNotificationText();
       case 'test_tts':
         _chain?.testAnnounce();
       case 'test_wake_alert':

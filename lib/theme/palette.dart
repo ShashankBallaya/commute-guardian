@@ -66,6 +66,10 @@ class Palette extends ThemeExtension<Palette> {
   /// The fill of an ordinary button that belongs to no line.
   final Color quietFill;
 
+  /// The app's own colour: buttons, switches, and anything of no line.
+  Color get action =>
+      isDark ? const Color(0xFF45D0F5) : const Color(0xFF006A8A);
+
   final Color central;
   final Color western;
   final Color harbour;
@@ -153,6 +157,13 @@ class Palette extends ThemeExtension<Palette> {
   /// colour on its own pale tint would fall under the reading floor.
   Color onTint(Color line) =>
       isDark ? line : Color.lerp(line, const Color(0xFF000000), 0.18)!;
+
+  /// Water and the other tracks on the map: there to place the ride by, and
+  /// never louder than it.
+  Color get mapWater =>
+      isDark ? const Color(0xFF182B3A) : const Color(0xFFD3E4F0);
+  Color get mapRail =>
+      isDark ? const Color(0xFF2F343B) : const Color(0xFFCDD1D7);
 
   /// A raised panel. Only the debug screen still draws boxes.
   BoxDecoration card({double radius = 20}) => BoxDecoration(

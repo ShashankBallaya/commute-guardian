@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:commute_guardian/data/app_database.dart';
 import 'package:commute_guardian/data/station_repository.dart';
 import 'package:commute_guardian/main.dart';
+import 'package:commute_guardian/screens/map_screen.dart';
 import 'package:commute_guardian/screens/arrival_screen.dart';
 import 'package:commute_guardian/screens/home_screen.dart';
 import 'package:commute_guardian/screens/travel_mode_screen.dart';
@@ -83,11 +84,11 @@ void main() {
     expect(find.byType(TravelModeScreen), findsOneWidget);
   });
 
-  // On two phones the Speed screen was one gray sheet, which is how a release
+  // On two phones the Speed screen, now the Map, was one gray sheet, which is how a release
   // build draws a crash (30 and 31 Dec 2026). A ride started away from its
   // first station has reached index -1, and the station was looked up by it.
   for (final reached in [-1, 0, 2]) {
-    testWidgets('Speed opens with $reached as the last station reached', (
+    testWidgets('The map opens with $reached as the last station reached', (
       tester,
     ) async {
       final service = FakeRideServiceClient(
@@ -97,13 +98,14 @@ void main() {
       )..reachedIndex = reached;
       await _pumpProductStack(tester, service);
 
-      final row = find.byKey(const Key('open_speed'));
+      final row = find.byKey(const Key('open_map'));
       await tester.ensureVisible(row);
       await tester.tap(row);
       await tester.pumpAndSettle();
 
       expect(tester.takeException(), isNull);
-      expect(find.byKey(const Key('speed_no_reading')), findsOneWidget);
+      expect(find.byType(MapScreen), findsOneWidget);
+      expect(find.text('Waiting for a GPS reading'), findsOneWidget);
     });
   }
 
@@ -154,11 +156,11 @@ void main() {
       'lib/screens/ride_orchestration.dart',
     ).readAsStringSync().replaceAll('\r\n', '\n');
 
-    final start = source.indexOf('onEndJourney: () async {');
+    final start = source.indexOf('Future<void> endJourney() async {');
     expect(start, greaterThan(-1), reason: 'the End journey handler is gone');
     final body = source.substring(
       start,
-      source.indexOf('\n            },', start),
+      source.indexOf('\n          }\n', start),
     );
 
     final ends = body.indexOf('endRide()');

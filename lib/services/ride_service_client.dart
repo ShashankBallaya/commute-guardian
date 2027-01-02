@@ -132,6 +132,14 @@ class AlightingAt extends ServiceEvent {
   final String stationId;
 }
 
+/// The rider reached [stationId], one stop the wrong way, or null once they are
+/// back on their route.
+class WrongWay extends ServiceEvent {
+  const WrongWay(this.stationId, {this.at});
+  final String? stationId;
+  final DateTime? at;
+}
+
 /// The service ended the ride on its own (wind-down auto-off).
 class RideEndedByService extends ServiceEvent {
   const RideEndedByService();
@@ -142,6 +150,12 @@ class RideEndedByService extends ServiceEvent {
 class ArrivalEstimated extends ServiceEvent {
   const ArrivalEstimated(this.timing);
   final RideTiming timing;
+}
+
+/// The clock times along the line changed. See [RideTimes].
+class StationTimesEstimated extends ServiceEvent {
+  const StationTimesEstimated(this.times);
+  final RideTimes times;
 }
 
 /// A GPS fix the service saw. Keeps the "You're near" chip live mid-ride.
@@ -198,6 +212,8 @@ class PersistedRide {
     this.windDownEndsAt,
     this.windDownWindow = WindDown.countdown,
     this.alightStationId,
+    this.wrongWayStationId,
+    this.wrongWayAt,
     this.alarmsRung = 0,
     this.alarmsAnswered = 0,
     this.wokenAtId,
@@ -269,6 +285,10 @@ class PersistedRide {
   /// the same reason the deadline is: Screen 5 may be opened by a process that
   /// was recreated after the pin was reached.
   final String? alightStationId;
+
+  /// One stop the wrong way, and when they got there. Null on their route.
+  final String? wrongWayStationId;
+  final DateTime? wrongWayAt;
 }
 
 /// Turns one raw payload from the service isolate into the events it carries.
@@ -340,6 +360,23 @@ List<ServiceEvent> parseServiceData(Object data) {
     );
   }
 
+  if (data['stationTimes'] case final List<Object?> millis) {
+    DateTime? time(Object? value) => value is num && value > 0
+        ? DateTime.fromMillisecondsSinceEpoch(value.toInt())
+        : null;
+    final passed = (data['passedIndex'] as num?)?.toInt() ?? -1;
+    events.add(
+      StationTimesEstimated(
+        RideTimes(
+          expected: [for (final value in millis) time(value)],
+          passedIndex: passed < 0 ? null : passed,
+          passedAt: time(data['passedAt']),
+          kmLeft: (data['kmLeft'] as num?)?.toDouble(),
+        ),
+      ),
+    );
+  }
+
   final toneCommand = data['toneCommand'] as String?;
   if (toneCommand != null) {
     events.add(
@@ -364,6 +401,16 @@ List<ServiceEvent> parseServiceData(Object data) {
   final alightStationId = data['alightStationId'] as String?;
   if (alightStationId != null && alightStationId.isNotEmpty) {
     events.add(AlightingAt(alightStationId));
+  }
+
+  if (data['wrongWayStationId'] case final String id) {
+    final at = (data['wrongWayAtMs'] as num?)?.toInt() ?? 0;
+    events.add(
+      WrongWay(
+        id.isEmpty ? null : id,
+        at: at <= 0 ? null : DateTime.fromMillisecondsSinceEpoch(at),
+      ),
+    );
   }
 
   if (data['rideEnded'] == true) events.add(const RideEndedByService());
@@ -881,6 +928,12 @@ class RideServiceClient {
     alightStationId: _stationFromStore(
       await FlutterForegroundTask.getData<String>(key: alightStationKey),
     ),
+    wrongWayStationId: _stationFromStore(
+      await FlutterForegroundTask.getData<String>(key: wrongWayStationKey),
+    ),
+    wrongWayAt: _dateFromMillis(
+      await FlutterForegroundTask.getData<int>(key: wrongWayAtKey),
+    ),
     alarmsRung: await _countFromStore(alarmsRangKey),
     alarmsAnswered: await _countFromStore(alarmsAnsweredKey),
     wokenAtId: _stationFromStore(
@@ -907,6 +960,11 @@ class RideServiceClient {
   /// plan ends.
   static String? _stationFromStore(String? id) =>
       id == null || id.isEmpty ? null : id;
+
+  /// The rider says this is their train. Kept in the store, so a screen the
+  /// phone rebuilds does not ask again.
+  Future<void> dismissWrongWay() =>
+      FlutterForegroundTask.saveData(key: wrongWayStationKey, value: '');
 
   /// Clears the history row's seed once the row is written, so a later read
   /// cannot resurrect a journey that has already been recorded.
@@ -1015,7 +1073,15 @@ class RideServiceClient {
     await FlutterForegroundTask.saveData(key: reachedIndexKey, value: -1);
     await FlutterForegroundTask.saveData(key: atStationKey, value: false);
     // And the last ride's alarms are not this one's.
-    for (final key in [alarmsRangKey, alarmsAnsweredKey, wokenAtKey]) {
+    // Nor is where it ended. A ride the phone killed never cleared it, and the
+    // next one would open telling the rider they had passed their stop.
+    for (final key in [
+      alarmsRangKey,
+      alarmsAnsweredKey,
+      wokenAtKey,
+      alightStationKey,
+      wrongWayStationKey,
+    ]) {
       await FlutterForegroundTask.saveData(key: key, value: '');
     }
     // The history row's seed, stored beside the ride rather than held in a

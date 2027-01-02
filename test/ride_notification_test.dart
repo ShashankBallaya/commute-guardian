@@ -31,7 +31,7 @@ void main() {
         atStation: false,
         language: AppLanguage.english,
       ),
-      '3 stops to go | Next: Dombivli',
+      'Next: Dombivli | 3 stations to Diva Junction',
     );
   });
 
@@ -44,7 +44,7 @@ void main() {
         language: AppLanguage.english,
         arrival: (from: 8, to: 13),
       ),
-      '3 stops to go | Next: Dombivli. Diva Junction in about 8 to 13 min',
+      'Next: Dombivli | Diva Junction in about 8 to 13 min',
     );
   });
 
@@ -57,7 +57,46 @@ void main() {
       arrival: (from: 8, to: 13),
       held: true,
     );
-    expect(words.text, 'Next: Dombivli. Held up');
+    expect(words.title, 'Next: Dombivli');
+    expect(words.text, 'Held up. 3 stations to Diva Junction.');
+  });
+
+  test('the minutes to the next station, and where the alarm starts', () {
+    // The sentence the lock screen was designed around, 2 Jan 2027.
+    final words = rideNotification(
+      chain: chain,
+      reachedIndex: 2,
+      atStation: false,
+      language: AppLanguage.english,
+      nextMinutes: 3,
+      wakesAt: 3,
+    );
+    expect(words.title, 'Next: Kopar, in 3 min');
+    expect(words.text, '2 stations to Diva Junction. Wakes you at Kopar.');
+  });
+
+  test('carried past the stop, a locked phone says where to get off', () {
+    final words = rideNotification(
+      chain: chain.sublist(0, 4),
+      reachedIndex: 3,
+      atStation: true,
+      language: AppLanguage.english,
+      carriedTo: chain[4],
+    );
+    expect(words.title, 'You passed Kopar');
+    expect(words.text, 'Get off here, at Diva Junction');
+  });
+
+  test('a change of trains that is next is worth more than the alarm', () {
+    final words = rideNotification(
+      chain: chain,
+      reachedIndex: 0,
+      atStation: false,
+      language: AppLanguage.english,
+      wakesAt: 3,
+      changes: {'thakurli'},
+    );
+    expect(words.text, '4 stations to Diva Junction. Change at Thakurli.');
   });
 
   test('while the alarm rings it names the station to get off at', () {
@@ -83,7 +122,7 @@ void main() {
         atStation: false,
         language: AppLanguage.english,
       ),
-      'Your stop is next | Next: Diva Junction',
+      'Next: Diva Junction | Your stop is next',
     );
   });
 
@@ -100,7 +139,7 @@ void main() {
         atStation: true,
         language: AppLanguage.english,
       ),
-      '2 stops to go | At Dombivli',
+      'At Dombivli | 2 stations to Diva Junction',
     );
   });
 
@@ -121,7 +160,7 @@ void main() {
         atStation: false,
         language: AppLanguage.english,
       ),
-      '4 stops to go | Next: Thakurli',
+      'Next: Thakurli | 4 stations to Diva Junction',
     );
   });
 

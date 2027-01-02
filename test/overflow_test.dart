@@ -21,6 +21,12 @@ import 'package:commute_guardian/state/journey_providers.dart';
 import 'package:commute_guardian/state/ride_providers.dart';
 import 'package:commute_guardian/theme/app_theme.dart';
 import 'package:commute_guardian/theme/palette.dart';
+import 'package:commute_guardian/screens/help_contact_screen.dart';
+import 'package:commute_guardian/screens/help_contacts_screen.dart';
+import 'package:commute_guardian/screens/help_screen.dart';
+import 'package:commute_guardian/screens/wrong_way_screen.dart';
+import 'package:commute_guardian/state/help_providers.dart';
+import 'package:commute_guardian/services/ride_resume.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -182,6 +188,21 @@ void main() {
     () => wrap(HomeScreen(onStartTo: (_) {}, onNew: () {})),
   );
 
+  atEverySize(
+    'home, a ride that was cut',
+    () => wrap(
+      HomeScreen(
+        onStartTo: (_) {},
+        onNew: () {},
+        onResumeRide: () {},
+        onPhoneSteps: () {},
+      ),
+      overrides: [interruptedRideProvider.overrideWith(_CutRide.new)],
+    ),
+    after: (tester) async =>
+        expect(find.byKey(const Key('decline_resume_ride')), findsOneWidget),
+  );
+
   // THE FULLEST Screen 1 CAN EVER BE: the suggestion card on top of three
   // saved routes. The suggestion was added on 8 Aug and it is a FOURTH card on
   // a screen whose cards already ran 95 px past the bottom once, at a raised
@@ -320,8 +341,12 @@ void main() {
           journey: journey,
           reachedIndex: at.value,
           wakeChoice: WakeChoice.oneStationBefore,
-          etaLine: 'Held up, then 12 to 20 min',
-          nextMinutes: 12,
+          timing: const (
+            arrival: (from: 12, to: 20),
+            nextMinutes: 12,
+            held: true,
+          ),
+          tripBar: (bar) => bar(104),
           onEndJourney: () {},
         ),
       ),
@@ -547,11 +572,93 @@ void main() {
   // ---------------------------------------------------------------- Screen 7
 
   atEverySize('history, empty', () => wrap(const HistoryScreen()));
+
+  // ------------------------------------------------- When a ride goes wrong
+
+  atEverySize(
+    'missed stop',
+    () => wrap(
+      ArrivalScreen(
+        destinationName: 'Chhatrapati Shivaji Maharaj Terminus',
+        summaryLine: '52 min',
+        onEndNow: () {},
+        missed: MissedStop(
+          stopName: longestName,
+          towardsName: longestName,
+          passedAt: DateTime(2027, 1, 4, 19, 8),
+          onRideBack: () {},
+        ),
+      ),
+    ),
+  );
+
+  atEverySize(
+    'wrong direction',
+    () => wrap(
+      WrongWayScreen(
+        originName: longestName,
+        destinationName: longestName,
+        nearName: longestName,
+        startedAt: DateTime(2027, 1, 4, 19, 2),
+        at: DateTime(2027, 1, 4, 19, 8),
+        onKeepGoing: () {},
+        onEndJourney: () {},
+        corner: SosButton(onTap: () {}),
+      ),
+    ),
+  );
+
+  final people = [
+    for (var i = 0; i < HelpContactsNotifier.most; i++)
+      const HelpContact(
+        name: 'Chandrashekhar Balasubramaniam',
+        number: '+91 98200 12345',
+      ),
+  ];
+  for (final (name, contacts) in [
+    ('nobody saved', <HelpContact>[]),
+    ('five people', people),
+  ]) {
+    final saved = [helpContactsProvider.overrideWith(() => _People(contacts))];
+    atEverySize(
+      'get help, $name',
+      () => wrap(HelpScreen(journey: journey), overrides: saved),
+    );
+    atEverySize(
+      'emergency contacts, $name',
+      () => wrap(const HelpContactsScreen(), overrides: saved),
+    );
+    atEverySize(
+      'one emergency contact, $name, keyboard up',
+      () => wrap(
+        HelpContactScreen(index: contacts.isEmpty ? null : 0),
+        overrides: saved,
+      ),
+      keyboard: 260,
+    );
+  }
 }
 
 /// Screen 4 grew a crowd-mode control on 12 Aug 2026. These fixtures do not
 /// exercise it; the tests that do pass their own callback.
 void _ignore(bool _) {}
+
+class _People extends HelpContactsNotifier {
+  _People(this._people);
+  final List<HelpContact> _people;
+  @override
+  Future<List<HelpContact>> build() async => _people;
+}
+
+class _CutRide extends InterruptedRideNotifier {
+  @override
+  Future<InterruptedRide?> build() async => InterruptedRide(
+    originId: 'kalyan',
+    destinationId: 'csmt',
+    startedAt: DateTime.now(),
+    reachedIndex: 3,
+  );
+}
 
 class _SilentSounds extends PracticeSounds {
   @override

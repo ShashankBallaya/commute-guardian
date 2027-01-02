@@ -5,6 +5,7 @@ import '../models/route_option.dart';
 import '../services/route_legs.dart';
 import '../theme/palette.dart';
 import '../theme/type_scale.dart';
+import '../widgets/app_icon.dart';
 import '../widgets/pressable.dart';
 
 /// C7c. The rider chooses her corridor, in the one place she cannot miss it.
@@ -250,6 +251,16 @@ class _RouteRow extends StatelessWidget {
                       ),
                     ),
                   ],
+                  // As on every other row that opens something.
+                  const SizedBox(width: 8),
+                  Transform.translate(
+                    offset: const Offset(4, 4),
+                    child: AppIcon(
+                      AppGlyph.forward,
+                      size: 20,
+                      color: palette.textSoft,
+                    ),
+                  ),
                 ],
               ),
               const SizedBox(height: 2),

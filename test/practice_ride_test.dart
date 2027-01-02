@@ -134,7 +134,7 @@ void main() {
   testWidgets('a station is spoken, and Play speaks it again', (tester) async {
     await pump(tester);
     expect(sounds.played, [PracticeSound.kalwa]);
-    expect(find.text('2'), findsOneWidget);
+    expect(find.text('3'), findsOneWidget);
     await tap(tester, 'practice_play');
     expect(sounds.played, [PracticeSound.kalwa, PracticeSound.kalwa]);
     await close(tester);

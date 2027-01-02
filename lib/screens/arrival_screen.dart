@@ -10,6 +10,8 @@ import '../widgets/balanced_text.dart';
 import '../widgets/clear_of_clock.dart';
 import '../widgets/fill_or_scroll.dart';
 import '../widgets/rail_row.dart';
+import '../widgets/rail_stop.dart';
+import '../widgets/station_line.dart';
 import '../widgets/station_name.dart';
 import '../widgets/swap.dart';
 import '../widgets/settle_size.dart';
@@ -37,6 +39,27 @@ import '../widgets/settle_size.dart';
 /// no-countdown state it would be a dead button. There it has to run the normal
 /// ride teardown instead. This screen just reports the press; [onEndNow] is
 /// wired to the right path by whoever shows the screen.
+/// The rider was carried past their stop. Everything the screen needs to send
+/// them back.
+class MissedStop {
+  const MissedStop({
+    required this.stopName,
+    required this.onRideBack,
+    this.towardsName,
+    this.passedAt,
+  });
+
+  /// The stop they picked, one station behind them.
+  final String stopName;
+
+  /// The name on the train that takes them back.
+  final String? towardsName;
+  final DateTime? passedAt;
+
+  /// Ends this ride and starts one to [stopName].
+  final VoidCallback onRideBack;
+}
+
 class ArrivalScreen extends StatefulWidget {
   const ArrivalScreen({
     super.key,
@@ -50,6 +73,7 @@ class ArrivalScreen extends StatefulWidget {
     this.onExtend,
     this.onSaveRoute,
     this.onDismissSave,
+    this.missed,
     this.clock = DateTime.now,
   });
 
@@ -96,6 +120,10 @@ class ArrivalScreen extends StatefulWidget {
   /// The rider named this route: Home, Work or their own word. Null hides the save card,
   /// which is what a route already saved should do.
   final ValueChanged<String>? onSaveRoute;
+
+  /// Set once the rider has been carried past their stop, and it changes what
+  /// this screen is for: no longer "you are there" but "get off, and go back".
+  final MissedStop? missed;
 
   /// "Not now", and do not ask again for this ride.
   final VoidCallback? onDismissSave;
@@ -168,6 +196,7 @@ class _ArrivalScreenState extends State<ArrivalScreen> {
     final palette = context.palette;
     final color = palette.line(widget.lineId);
     final remaining = _remaining;
+    final missed = widget.missed;
     final showSave = widget.onSaveRoute != null && !_saveDismissed;
     final savedAs = _savedAs;
     final fit = StationFit.of(
@@ -195,100 +224,113 @@ class _ArrivalScreenState extends State<ArrivalScreen> {
                 // The words scroll; everything below them is pinned. End now is
                 // what must survive a small phone at a large text size.
                 Expanded(
-                  child: FillOrScroll(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        SizedBox(
-                          height: MediaQuery.paddingOf(context).top + 24,
-                          child: RailRow(
-                            below: color,
-                            child: const SizedBox.expand(),
-                          ),
-                        ),
-                        Expanded(
-                          flex: 2,
-                          child: RailRow(
-                            below: color,
-                            child: const SizedBox.expand(),
-                          ),
-                        ),
-                        RailRow(
-                          below: color,
-                          child: Padding(
-                            padding: const EdgeInsets.only(bottom: 2),
-                            child: Text(
-                              "You've arrived at",
-                              style: TextStyle(
-                                fontSize: TypeScale.title,
-                                height: 1.2,
-                                fontWeight: FontWeight.w600,
-                                color: palette.text,
+                  child: missed != null
+                      ? _missedWords(missed, color, soft)
+                      : FillOrScroll(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              SizedBox(
+                                height: MediaQuery.paddingOf(context).top + 24,
+                                child: RailRow(
+                                  below: color,
+                                  child: const SizedBox.expand(),
+                                ),
                               ),
-                            ),
-                          ),
-                        ),
-                        Stack(
-                          children: [
-                            RailRow(
-                              above: color,
-                              centreY: fit.lineHeight / 2,
-                              child: Text(
-                                widget.destinationName,
-                                style: fit.style.copyWith(color: color),
+                              Expanded(
+                                flex: 2,
+                                child: RailRow(
+                                  below: color,
+                                  child: const SizedBox.expand(),
+                                ),
                               ),
-                            ),
-                            Positioned(
-                              left: RailRow.lineX - 13,
-                              top: fit.lineHeight / 2 - 13,
-                              child: _Tick(size: 26, color: color),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 6),
-                        Padding(
-                          padding: const EdgeInsets.only(left: RailRow.textX),
-                          child: Text(_summary, style: soft),
-                        ),
-                        const SizedBox(height: 24),
-                        const Spacer(flex: 3),
-                        // One place, three states: asking, confirmed, gone. The height
-                        // closes up with the words, so the screen settles rather than
-                        // jumps. It scrolls with the words, so the keyboard for a typed
-                        // name can never push End now off the screen.
-                        SettleSize(
-                          alignment: Alignment.bottomCenter,
-                          child: Swap(
-                            alignment: Alignment.bottomCenter,
-                            child: savedAs != null
-                                ? _SavedConfirmation(
-                                    key: const ValueKey('saved'),
-                                    label: savedAs,
-                                    color: color,
-                                  )
-                                : showSave
-                                ? _SaveRoute(
-                                    key: const ValueKey('ask'),
-                                    color: color,
-                                    onSave: (label) {
-                                      setState(() => _savedAs = label);
-                                      widget.onSaveRoute!(label);
-                                    },
-                                    onDismiss: () {
-                                      setState(() => _saveDismissed = true);
-                                      widget.onDismissSave?.call();
-                                    },
-                                  )
-                                : const SizedBox(
-                                    key: ValueKey('gone'),
-                                    width: double.infinity,
+                              RailRow(
+                                below: color,
+                                child: Padding(
+                                  padding: const EdgeInsets.only(bottom: 2),
+                                  child: Text(
+                                    "You've arrived at",
+                                    style: TextStyle(
+                                      fontSize: TypeScale.title,
+                                      height: 1.2,
+                                      fontWeight: FontWeight.w600,
+                                      color: palette.text,
+                                    ),
                                   ),
+                                ),
+                              ),
+                              Stack(
+                                children: [
+                                  RailRow(
+                                    above: color,
+                                    centreY: fit.lineHeight / 2,
+                                    child: Text(
+                                      widget.destinationName,
+                                      style: fit.style.copyWith(color: color),
+                                    ),
+                                  ),
+                                  Positioned(
+                                    left: RailRow.lineX - 13,
+                                    top: fit.lineHeight / 2 - 13,
+                                    child: _Tick(size: 26, color: color),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 6),
+                              Padding(
+                                padding: const EdgeInsets.only(
+                                  left: RailRow.textX,
+                                ),
+                                child: Text(_summary, style: soft),
+                              ),
+                              const SizedBox(height: 24),
+                              const Spacer(flex: 3),
+                              // One place, three states: asking, confirmed, gone. The height
+                              // closes up with the words, so the screen settles rather than
+                              // jumps. It scrolls with the words, so the keyboard for a typed
+                              // name can never push End now off the screen.
+                              SettleSize(
+                                alignment: Alignment.bottomCenter,
+                                child: Swap(
+                                  alignment: Alignment.bottomCenter,
+                                  child: savedAs != null
+                                      ? _SavedConfirmation(
+                                          key: const ValueKey('saved'),
+                                          label: savedAs,
+                                          color: color,
+                                        )
+                                      : showSave
+                                      ? _SaveRoute(
+                                          key: const ValueKey('ask'),
+                                          color: color,
+                                          onSave: (label) {
+                                            setState(() => _savedAs = label);
+                                            widget.onSaveRoute!(label);
+                                          },
+                                          onDismiss: () {
+                                            setState(
+                                              () => _saveDismissed = true,
+                                            );
+                                            widget.onDismissSave?.call();
+                                          },
+                                        )
+                                      : const SizedBox(
+                                          key: ValueKey('gone'),
+                                          width: double.infinity,
+                                        ),
+                                ),
+                              ),
+                            ],
                           ),
                         ),
-                      ],
-                    ),
-                  ),
                 ),
+                if (missed != null)
+                  AppButton(
+                    key: const Key('missed_ride_back'),
+                    label: 'Ride back to ${missed.stopName}',
+                    icon: AppGlyph.arrow,
+                    onTap: missed.onRideBack,
+                  ),
                 if (remaining != null)
                   _AutoEnd(
                     remaining: remaining,
@@ -311,6 +353,94 @@ class _ArrivalScreenState extends State<ArrivalScreen> {
             ),
           ),
         ),
+      ),
+    );
+  }
+
+  Widget _missedWords(MissedStop missed, Color color, TextStyle soft) {
+    final palette = context.palette;
+    final towards = missed.towardsName;
+    final passedAt = missed.passedAt;
+    return FillOrScroll(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SizedBox(height: MediaQuery.paddingOf(context).top + 24),
+          const Spacer(),
+          Text(
+            'You passed ${missed.stopName}. It is alright.',
+            style: soft.copyWith(fontSize: TypeScale.title, height: 1.25),
+          ),
+          const SizedBox(height: 8),
+          Semantics(
+            header: true,
+            liveRegion: true,
+            child: Text.rich(
+              TextSpan(
+                text: 'Get off here,\nat ',
+                children: [
+                  TextSpan(
+                    text: widget.destinationName,
+                    style: TextStyle(color: color),
+                  ),
+                ],
+              ),
+              style: TextStyle(
+                fontSize: TypeScale.headline,
+                height: 1.12,
+                letterSpacing: -0.5,
+                fontWeight: FontWeight.w700,
+                color: palette.text,
+              ),
+            ),
+          ),
+          const SizedBox(height: 18),
+          RailStop(
+            name: missed.stopName,
+            aside: 'Your stop',
+            time: passedAt == null ? null : clockWords(context, passedAt),
+            color: color,
+            below: color,
+          ),
+          EveryMinute(
+            builder: (context, now) => RailStop(
+              name: 'You are here',
+              time: clockWords(context, now),
+              mark: RailMark.now,
+              color: color,
+              above: color,
+            ),
+          ),
+          const SizedBox(height: 16),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 15),
+            decoration: BoxDecoration(
+              color: palette.well,
+              borderRadius: BorderRadius.circular(16),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                // Always one: the app watches the first station after the stop.
+                Text(
+                  '${missed.stopName} is 1 station back',
+                  style: TextStyle(
+                    fontSize: TypeScale.button,
+                    height: 1.25,
+                    fontWeight: FontWeight.w700,
+                    color: palette.text,
+                  ),
+                ),
+                if (towards != null) ...[
+                  const SizedBox(height: 3),
+                  Text('Take a slow train towards $towards.', style: soft),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(height: 20),
+          const Spacer(flex: 2),
+        ],
       ),
     );
   }
@@ -483,7 +613,6 @@ class _SaveRouteState extends State<_SaveRoute> {
     key: Key('save_route_${id ?? label.toLowerCase()}'),
     label: label,
     tone: ButtonTone.tint,
-    line: widget.color,
     height: 50,
     onTap: onTap ?? () => widget.onSave(label),
   );
@@ -528,7 +657,6 @@ class _SaveRouteState extends State<_SaveRoute> {
         SmallButton(
           key: const Key('save_route_own'),
           label: 'Save',
-          line: widget.color,
           onTap: _saveOwn,
         ),
       ],

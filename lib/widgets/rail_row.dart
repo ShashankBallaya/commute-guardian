@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../theme/palette.dart';
@@ -31,6 +33,7 @@ class RailRow extends StatelessWidget {
     this.color,
     this.above,
     this.below,
+    this.dashed = false,
     this.centreY = 0,
   });
 
@@ -43,6 +46,9 @@ class RailRow extends StatelessWidget {
   /// The line above and below the mark. Null draws none.
   final Color? above;
   final Color? below;
+
+  /// Breaks the line: a way that was not taken.
+  final bool dashed;
   final double centreY;
 
   static const lineX = 13.0;
@@ -55,6 +61,7 @@ class RailRow extends StatelessWidget {
       color: color,
       above: above,
       below: below,
+      dashed: dashed,
       centreY: centreY,
       ground: context.palette.ground,
     ),
@@ -71,6 +78,7 @@ class _RailPainter extends CustomPainter {
     required this.color,
     required this.above,
     required this.below,
+    required this.dashed,
     required this.centreY,
     required this.ground,
   });
@@ -79,6 +87,7 @@ class _RailPainter extends CustomPainter {
   final Color? color;
   final Color? above;
   final Color? below;
+  final bool dashed;
   final double centreY;
   final Color ground;
 
@@ -91,8 +100,19 @@ class _RailPainter extends CustomPainter {
         ..color = color
         ..strokeWidth = 3,
     );
-    if (above case final above?) rail(0, centreY, above);
-    if (below case final below?) rail(centreY, size.height, below);
+    void part(double from, double to, Color color) {
+      if (!dashed) return rail(from, to, color);
+      for (var y = from; y < to; y += 10) {
+        rail(y, math.min(y + 5, to), color);
+      }
+    }
+
+    if (above case final above?) {
+      dashed ? part(4, centreY - 12, above) : rail(0, centreY, above);
+    }
+    if (below case final below?) {
+      part(dashed ? centreY + 9 : centreY, size.height, below);
+    }
     final color = this.color;
     if (color == null) return;
     final centre = Offset(RailRow.lineX, centreY);
@@ -126,6 +146,7 @@ class _RailPainter extends CustomPainter {
       old.color != color ||
       old.above != above ||
       old.below != below ||
+      old.dashed != dashed ||
       old.centreY != centreY ||
       old.ground != ground;
 }

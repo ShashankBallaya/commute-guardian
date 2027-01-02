@@ -277,14 +277,13 @@ class _WakeAlertScreenState extends State<WakeAlertScreen> {
                   scale: _nudging ? 1.04 : 1,
                   duration: Motion.swap,
                   curve: Motion.easeOut,
-                  // THE LINE'S COLOUR, not crimson. Crimson ends a JOURNEY, and
+                  // THE APP'S COLOUR, not crimson. Crimson ends a JOURNEY, and
                   // this ends an alarm; the ride carries on afterwards. 88 tall,
                   // because it is hunted for by a fumbling thumb in the dark.
                   child: AppButton(
                     key: const Key('wake_ack'),
                     label: "I'm awake",
                     onTap: widget.onAcknowledge,
-                    line: color,
                     height: 88,
                     fontSize: TypeScale.title,
                   ),

@@ -17,6 +17,9 @@ abstract final class TypeScale {
   /// A setup page's or a warning's one sentence.
   static const display = 29.0;
 
+  /// The one sentence a screen was opened to say.
+  static const headline = 35.0;
+
   /// The destination at the end of a journey's line.
   static const destination = 27.0;
 

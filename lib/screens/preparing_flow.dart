@@ -847,7 +847,9 @@ class PreparingGate {
   /// other, and in sequence a slow phone paid each budget in turn. The volumes
   /// were put in one wait on 8 Sep 2026; the other two now join them, so the
   /// worst case is one budget, not four.
-  Future<PreparingReport> check(WidgetRef ref) async {
+  /// [originName] is set when the app already knows the platform the rider is
+  /// on, so no fix is waited for: GPS is at its worst under a station roof.
+  Future<PreparingReport> check(WidgetRef ref, {String? originName}) async {
     final fix = ref.read(nearestStationProvider);
     final hasFix = fix.state == GpsState.located;
     final client = ref.read(rideServiceClientProvider);
@@ -858,8 +860,8 @@ class PreparingGate {
       _answer(client.mediaVolume, whenUnknown: null),
     ).wait;
     return PreparingReport(
-      hasFix: hasFix,
-      originName: hasFix ? fix.stationName : null,
+      hasFix: hasFix || originName != null,
+      originName: originName ?? (hasFix ? fix.stationName : null),
       backgroundLocationGranted: granted,
       earphonesConnected: earphones,
       alarmVolume: alarmVolume,

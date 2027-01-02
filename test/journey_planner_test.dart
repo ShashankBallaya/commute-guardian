@@ -300,6 +300,14 @@ void main() {
       final change = journey.interchanges.single;
       expect(change.stationId, 'dadar');
       expect(change.walkToStationName?.en, 'Dadar Western');
+      // The wait is at the second station of the walk, so both are the change.
+      expect(
+        [
+          for (final s in journey.chain)
+            if (journey.isChangeStation(s.id)) s.id,
+        ],
+        ['dadar', 'dadar_western'],
+      );
       // NO LINE QUALIFIER ANY MORE. The two halves used to share the name
       // "Dadar", so "walk across to Dadar" said nothing and the copy borrowed
       // the English line name to tell them apart. Since 25 Aug 2026 the data

@@ -48,6 +48,8 @@ class LiveRide {
     this.atStation = false,
     this.alightStationId,
     this.routeChainIds,
+    this.wrongWay,
+    this.startedAt,
   });
 
   final String originId;
@@ -81,35 +83,43 @@ class LiveRide {
   /// though it had already left.
   final bool atStation;
 
-  LiveRide withIndex(int index, {required bool atStation}) => LiveRide(
+  /// One stop the wrong way, and when they got there. Null on their route.
+  final ({String stationId, DateTime? at})? wrongWay;
+
+  final DateTime? startedAt;
+
+  LiveRide _with({
+    bool? destinationReached,
+    int? reachedIndex,
+    bool? atStation,
+    String? alightStationId,
+    ({({String stationId, DateTime? at})? to})? wrongWay,
+  }) => LiveRide(
     originId: originId,
     destinationId: destinationId,
-    destinationReached: destinationReached,
+    destinationReached: destinationReached ?? this.destinationReached,
+    reachedIndex: reachedIndex ?? this.reachedIndex,
+    atStation: atStation ?? this.atStation,
+    alightStationId: alightStationId ?? this.alightStationId,
+    routeChainIds: routeChainIds,
+    wrongWay: wrongWay == null ? this.wrongWay : wrongWay.to,
+    startedAt: startedAt,
+  );
+
+  /// Any station after the first is proof they are on their route.
+  LiveRide withIndex(int index, {required bool atStation}) => _with(
     reachedIndex: index,
     atStation: atStation,
-    alightStationId: alightStationId,
-    routeChainIds: routeChainIds,
+    wrongWay: index > 0 ? (to: null) : null,
   );
 
-  LiveRide withAlightAt(String stationId) => LiveRide(
-    originId: originId,
-    destinationId: destinationId,
-    destinationReached: destinationReached,
-    reachedIndex: reachedIndex,
-    atStation: atStation,
-    alightStationId: stationId,
-    routeChainIds: routeChainIds,
+  LiveRide withAlightAt(String stationId) => _with(alightStationId: stationId);
+
+  LiveRide withWrongWay(String? stationId, DateTime? at) => _with(
+    wrongWay: (to: stationId == null ? null : (stationId: stationId, at: at)),
   );
 
-  LiveRide get arrived => LiveRide(
-    originId: originId,
-    destinationId: destinationId,
-    destinationReached: true,
-    reachedIndex: reachedIndex,
-    atStation: atStation,
-    alightStationId: alightStationId,
-    routeChainIds: routeChainIds,
-  );
+  LiveRide get arrived => _with(destinationReached: true);
 }
 
 /// The running ride, or null when none is running.
@@ -157,6 +167,12 @@ class LiveRideNotifier extends AsyncNotifier<LiveRide?> {
           state = AsyncData(current.withAlightAt(event.stationId));
         }
       }
+      if (event is WrongWay) {
+        final current = state.valueOrNull;
+        if (current != null) {
+          state = AsyncData(current.withWrongWay(event.stationId, event.at));
+        }
+      }
     });
     ref.onDispose(subscription.cancel);
     return _readFromStore();
@@ -181,11 +197,23 @@ class LiveRideNotifier extends AsyncNotifier<LiveRide?> {
         atStation: persisted.atStation,
         alightStationId: persisted.alightStationId,
         routeChainIds: persisted.routeChainIds,
+        startedAt: persisted.startedAt,
+        wrongWay: switch (persisted.wrongWayStationId) {
+          final id? => (stationId: id, at: persisted.wrongWayAt),
+          null => null,
+        },
       );
     } catch (_) {
       // No service plumbing (widget tests) or a store race.
       return null;
     }
+  }
+
+  /// The rider says this is their train. The ride goes on as it was.
+  Future<void> dismissWrongWay() async {
+    final current = state.valueOrNull;
+    if (current != null) state = AsyncData(current.withWrongWay(null, null));
+    await ref.read(rideServiceClientProvider).dismissWrongWay();
   }
 
   /// Re-reads the store. Called after starting or ending a ride, so the UI
@@ -198,12 +226,23 @@ class LiveRideNotifier extends AsyncNotifier<LiveRide?> {
 /// What the service last worked out about the time left. Its own provider because [LiveRide] may only hold what the
 /// store can answer for, and this is allowed to be missing after a restart.
 class ArrivalNotifier extends Notifier<RideTiming> {
+  int? _reached;
+
   @override
   RideTiming build() {
     final subscription = ref.watch(rideServiceClientProvider).events.listen((
       event,
     ) {
       if (event is ArrivalEstimated) state = event.timing;
+      // The minutes were to the station just reached. The next estimate is a
+      // second away, and until then the screen said "Dombivli, 1 min" at
+      // Thakurli (seen on the 3T, 31 Dec 2026).
+      if (event is RideProgressed) {
+        if (_reached != null && event.reachedIndex != _reached) {
+          state = (arrival: state.arrival, nextMinutes: null, held: state.held);
+        }
+        _reached = event.reachedIndex;
+      }
       if (event is RideEndedByService) state = noTiming;
     });
     ref.onDispose(subscription.cancel);
@@ -211,8 +250,33 @@ class ArrivalNotifier extends Notifier<RideTiming> {
   }
 
   /// A new ride starts with nothing known.
-  void reset() => state = noTiming;
+  void reset() {
+    _reached = null;
+    state = noTiming;
+  }
 }
+
+/// The clock times along the line, from the same estimate.
+class RideTimesNotifier extends Notifier<RideTimes> {
+  @override
+  RideTimes build() {
+    final subscription = ref.watch(rideServiceClientProvider).events.listen((
+      event,
+    ) {
+      if (event is StationTimesEstimated) state = event.times;
+      if (event is RideEndedByService) state = RideTimes.none;
+    });
+    ref.onDispose(subscription.cancel);
+    return RideTimes.none;
+  }
+
+  /// A new ride starts with nothing known.
+  void reset() => state = RideTimes.none;
+}
+
+final rideTimesProvider = NotifierProvider<RideTimesNotifier, RideTimes>(
+  RideTimesNotifier.new,
+);
 
 final arrivalProvider = NotifierProvider<ArrivalNotifier, RideTiming>(
   ArrivalNotifier.new,
@@ -474,9 +538,11 @@ class RideAlertsNotifier extends Notifier<RideAlerts> {
       case RideEndedByService():
       case ServiceFix():
       case ArrivalEstimated():
+      case StationTimesEstimated():
       case RideProgressed():
       case DestinationReached():
       case AlightingAt():
+      case WrongWay():
       case MediaButtonPressed():
       case PracticeReported():
         // Not alerts. Progress belongs to LiveRide, which owns the projection;

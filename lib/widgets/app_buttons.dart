@@ -14,9 +14,12 @@ import 'swap.dart';
 ///
 ///   [ButtonTone.solid]  the one moment a screen exists for. "I'm awake",
 ///                       "Start the ride".
-///   [ButtonTone.tint]   an ordinary step, in the line's own pale colour.
+///   [ButtonTone.tint]   an ordinary step, in the pale app colour.
 ///   [ButtonTone.quiet]  a way out that is not the expected answer.
 ///   [ButtonTone.end]    crimson, and it ends a ride. Nothing else wears it.
+///
+/// THE COLOUR IS THE APP'S, never a line's (2 Jan 2027): cyan is what the rider
+/// presses, and a line's colour only ever means that line.
 ///
 /// TAP, NEVER A DRAG. A failed slide on a crowded train looks like one that
 /// worked, and then a rider believes the alarm is armed when no ride is
@@ -29,9 +32,9 @@ class AppButton extends StatelessWidget {
     required this.label,
     required this.onTap,
     this.tone = ButtonTone.solid,
-    this.line,
     this.height = 56,
     this.fontSize = TypeScale.button,
+    this.icon,
     this.enabled = true,
   });
 
@@ -39,14 +42,13 @@ class AppButton extends StatelessWidget {
   final VoidCallback onTap;
   final ButtonTone tone;
 
-  /// The line colour a solid or tint button wears. Central when a screen has
-  /// no line of its own.
-  final Color? line;
-
   /// A FLOOR, not a fixed height: a label that wraps at a raised text size
   /// makes the button taller instead of losing its second line.
   final double height;
   final double fontSize;
+
+  /// After the words, for a button that takes the rider somewhere.
+  final AppGlyph? icon;
 
   /// Dimmed and inert, never hidden. A control that appears out of nowhere
   /// reads as the app changing its mind.
@@ -55,13 +57,23 @@ class AppButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    final line = this.line ?? palette.central;
+    final action = palette.action;
     final (fill, ink) = switch (tone) {
-      ButtonTone.solid => (line, palette.onFill),
-      ButtonTone.tint => (palette.tint(line), palette.onTint(line)),
+      ButtonTone.solid => (action, palette.onFill),
+      ButtonTone.tint => (palette.tint(action), palette.onTint(action)),
       ButtonTone.quiet => (palette.quietFill, palette.text),
       ButtonTone.end => (Palette.crimson, Palette.onCrimson),
     };
+    final words = Text(
+      label,
+      textAlign: TextAlign.center,
+      style: TextStyle(
+        fontSize: fontSize,
+        height: 1.2,
+        fontWeight: FontWeight.w700,
+        color: enabled ? ink : palette.textFaint,
+      ),
+    );
     final body = Container(
       constraints: BoxConstraints(minHeight: height),
       alignment: Alignment.center,
@@ -70,16 +82,16 @@ class AppButton extends StatelessWidget {
         color: enabled ? fill : palette.quietFill,
         borderRadius: BorderRadius.circular(16),
       ),
-      child: Text(
-        label,
-        textAlign: TextAlign.center,
-        style: TextStyle(
-          fontSize: fontSize,
-          height: 1.2,
-          fontWeight: FontWeight.w700,
-          color: enabled ? ink : palette.textFaint,
-        ),
-      ),
+      child: icon == null
+          ? words
+          : Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Flexible(child: words),
+                const SizedBox(width: 10),
+                AppIcon(icon!, size: 22, color: words.style!.color!),
+              ],
+            ),
     );
     return Semantics(
       button: true,
@@ -93,21 +105,15 @@ class AppButton extends StatelessWidget {
 ///
 /// Drawn 44 tall inside a 48 target, so a row of them does not touch.
 class SmallButton extends StatelessWidget {
-  const SmallButton({
-    super.key,
-    required this.label,
-    required this.onTap,
-    this.line,
-  });
+  const SmallButton({super.key, required this.label, required this.onTap});
 
   final String label;
   final VoidCallback onTap;
-  final Color? line;
 
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    final line = this.line ?? palette.central;
+    final action = palette.action;
     return Semantics(
       button: true,
       child: Pressable(
@@ -118,7 +124,7 @@ class SmallButton extends StatelessWidget {
             constraints: const BoxConstraints(minHeight: 44),
             padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 6),
             decoration: BoxDecoration(
-              color: palette.tint(line),
+              color: palette.tint(action),
               borderRadius: BorderRadius.circular(14),
             ),
             child: Center(
@@ -129,7 +135,7 @@ class SmallButton extends StatelessWidget {
                 style: TextStyle(
                   fontSize: TypeScale.label,
                   fontWeight: FontWeight.w700,
-                  color: palette.onTint(line),
+                  color: palette.onTint(action),
                 ),
               ),
             ),
@@ -144,7 +150,16 @@ class SmallButton extends StatelessWidget {
 ///
 /// Quiet is a colour decision and never a licence to go under 48 dp.
 class QuietAction extends StatelessWidget {
-  const QuietAction({super.key, required this.label, required this.onTap});
+  const QuietAction({
+    super.key,
+    required this.label,
+    required this.onTap,
+    this.framed = false,
+  });
+
+  /// For one that DOES something, beside a plain way out like "Not now". Bare
+  /// words there read as a note and not as a button.
+  final bool framed;
 
   final String label;
 
@@ -159,6 +174,12 @@ class QuietAction extends StatelessWidget {
       constraints: const BoxConstraints(minHeight: 50),
       alignment: Alignment.center,
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      decoration: framed
+          ? BoxDecoration(
+              color: context.palette.quietFill,
+              borderRadius: BorderRadius.circular(16),
+            )
+          : null,
       // Crossfades when the words change. A hard swap on a line of text reads
       // as a glitch, and here the words changing IS the answer.
       child: Swap(
@@ -169,7 +190,7 @@ class QuietAction extends StatelessWidget {
           style: TextStyle(
             fontSize: TypeScale.body,
             fontWeight: FontWeight.w600,
-            color: context.palette.textSoft,
+            color: framed ? context.palette.text : context.palette.textSoft,
           ),
         ),
       ),
@@ -183,20 +204,14 @@ class QuietAction extends StatelessWidget {
   }
 }
 
-/// The way to a new ride, on Home and nowhere else: a pill with the line's
+/// The way to a new ride, on Home and nowhere else: a pill with the app's
 /// colour at its end. The one button in the app with its own shape, because it
 /// is the path that always works when none of the rows above it is right.
 class JourneyPill extends StatelessWidget {
-  const JourneyPill({
-    super.key,
-    required this.label,
-    required this.onTap,
-    required this.line,
-  });
+  const JourneyPill({super.key, required this.label, required this.onTap});
 
   final String label;
   final VoidCallback onTap;
-  final Color line;
 
   @override
   Widget build(BuildContext context) {
@@ -228,7 +243,10 @@ class JourneyPill extends StatelessWidget {
                 width: 42,
                 height: 42,
                 alignment: Alignment.center,
-                decoration: BoxDecoration(color: line, shape: BoxShape.circle),
+                decoration: BoxDecoration(
+                  color: palette.action,
+                  shape: BoxShape.circle,
+                ),
                 child: AppIcon(
                   AppGlyph.arrow,
                   size: 22,

@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:battery_plus/battery_plus.dart';
 import 'package:flutter/material.dart';
@@ -9,15 +8,16 @@ import 'package:permission_handler/permission_handler.dart';
 import '../models/app_settings.dart';
 import '../models/line.dart';
 import '../services/pulse_output.dart';
+import '../services/ride_card.dart';
 import '../services/route_legs.dart';
 import '../services/self_audio_interruption.dart';
 import '../state/alarm_trial.dart';
 import '../widgets/light_switch.dart';
+import '../widgets/live_speed.dart';
 import '../models/journey.dart';
 import '../models/route_option.dart';
 import '../models/station.dart';
 import '../services/analytics.dart';
-import '../services/arrival_estimate.dart';
 import '../services/build_info.dart';
 import '../services/crash_reporting.dart';
 import '../services/ride_log_export.dart';
@@ -27,9 +27,12 @@ import '../services/ride_resume.dart';
 import '../services/ride_service_client.dart';
 import '../state/journey_providers.dart';
 import '../state/readiness_providers.dart';
+import '../state/help_providers.dart';
+import '../state/ride_position.dart';
 import '../state/ride_providers.dart';
 import '../state/ride_speed.dart';
 import '../state/settings_providers.dart';
+import '../widgets/station_line.dart' show clockWords;
 import 'arrival_screen.dart';
 import 'destination_picker_screen.dart';
 import 'history_screen.dart';
@@ -37,8 +40,11 @@ import 'open_oem_guidance.dart';
 import 'practice_ride_screen.dart';
 import 'onboarding_screen.dart' show permissionsGatewayProvider;
 import 'preparing_flow.dart';
+import 'help_contacts_screen.dart';
+import 'help_screen.dart';
+import 'wrong_way_screen.dart';
 import 'settings_screen.dart';
-import 'speed_screen.dart';
+import 'map_screen.dart';
 import 'travel_mode_screen.dart';
 import 'wake_alert_screen.dart';
 
@@ -249,11 +255,32 @@ mixin RideOrchestration<T extends ConsumerStatefulWidget> on ConsumerState<T> {
       // An alert that could not open because the ride was not loaded yet gets
       // its second chance here, which is the moment the ride IS loaded.
       if (mounted) _openWakeAlertIfDue();
-      if (!arrived || wasArrived || _arrivalShown || !mounted) return;
+      if (!mounted) return;
+      // CARRIED PAST THE STOP opens it too. With no GPS at the stop itself the
+      // arrival is never announced, and the one rider who most needs this
+      // screen was the one who never got it. It also comes back for a rider who
+      // had put it away, because it now says something else.
+      final missed =
+          _missedStop(next.valueOrNull) && !_missedStop(previous?.valueOrNull);
+      final due = (arrived && !wasArrived && !_arrivalShown) || missed;
+      if (!due || _arrivalOpen) return;
       _arrivalShown = true;
       unawaited(showArrival());
     });
   }
+
+  /// The rider is getting off one station after the stop they picked.
+  bool _missedStop(LiveRide? live) =>
+      live?.alightStationId != null &&
+      (ref
+              .read(plannedJourneyProvider)
+              .journey
+              ?.overshootStationIds
+              .contains(live!.alightStationId) ??
+          false);
+
+  /// True from the moment the arrival screen is asked for until it is gone.
+  static bool _arrivalOpen = false;
 
   /// One arrival screen per ride, ACROSS HOSTS. Cleared when a ride starts, not
   /// when the screen closes: a rider who dismisses it and is still at the
@@ -329,6 +356,7 @@ mixin RideOrchestration<T extends ConsumerStatefulWidget> on ConsumerState<T> {
   @visibleForTesting
   static void resetAlertLatches() {
     _arrivalShown = false;
+    _arrivalOpen = false;
     _wakeAlertShown = false;
   }
 
@@ -374,10 +402,9 @@ mixin RideOrchestration<T extends ConsumerStatefulWidget> on ConsumerState<T> {
     String? lastPassed;
     final reached = live.reachedIndex;
     if (journey != null && reached >= 0 && reached < journey.chain.length) {
-      final at = TimeOfDay.fromDateTime(DateTime.now());
-      final hh = at.hour.toString().padLeft(2, '0');
-      final mm = at.minute.toString().padLeft(2, '0');
-      lastPassed = '${journey.chain[reached].name} passed $hh:$mm';
+      lastPassed =
+          '${journey.chain[reached].name} passed '
+          '${clockWords(context, DateTime.now())}';
     }
 
     late final MaterialPageRoute<void> route;
@@ -551,6 +578,8 @@ mixin RideOrchestration<T extends ConsumerStatefulWidget> on ConsumerState<T> {
   /// truth about the running ride all along, the UI just never asked it.
   Future<void> _restoreRunningRide() async {
     final ride = await ref.read(liveRideProvider.future);
+    // An iPhone keeps the lock screen card of a ride that was killed.
+    if (ride == null) unawaited(RideCard.end());
     if (ride == null || !mounted) return;
     final repo = ref.read(stationRepositoryProvider).valueOrNull;
     final origin = repo?.stationsById[ride.originId];
@@ -588,7 +617,15 @@ mixin RideOrchestration<T extends ConsumerStatefulWidget> on ConsumerState<T> {
     // mixin, and pushing Screen 4 over it would cover the bench that forces the
     // ladder and the wind-down at the exact moment those benches need a ride to
     // be running. See [resumesTravelModeScreen].
-    if (resumesTravelModeScreen) await showTravelMode();
+    if (!resumesTravelModeScreen) return;
+    final onRide = showTravelMode();
+    // The listener that opens Screen 5 may have heard about this ride before
+    // the journey above existed, and it does not hear twice.
+    if (!_arrivalOpen && (ride.destinationReached || _missedStop(ride))) {
+      _arrivalShown = true;
+      unawaited(showArrival());
+    }
+    await onRide;
   }
 
   /// One event from the other side of the isolate boundary, already parsed
@@ -605,9 +642,11 @@ mixin RideOrchestration<T extends ConsumerStatefulWidget> on ConsumerState<T> {
       case ToneCommanded():
       case VibrateCommanded():
       case ArrivalEstimated():
+      case StationTimesEstimated():
       case RideProgressed():
       case DestinationReached():
       case AlightingAt():
+      case WrongWay():
       case MediaButtonPressed():
       case PracticeReported():
         // liveRideProvider owns progress and arrival; Screen 5 opens off that
@@ -625,6 +664,12 @@ mixin RideOrchestration<T extends ConsumerStatefulWidget> on ConsumerState<T> {
         // Its own provider, not liveRideProvider: this changes on every fix and
         // Screen 4 must not rebuild at 1 Hz for a number it does not show.
         ref.read(rideSpeedProvider.notifier).applyFix(speedKmh, DateTime.now());
+        ref.read(ridePositionProvider.notifier).state = RidePosition(
+          lat: lat,
+          lng: lng,
+          accuracyM: accuracyM,
+          at: DateTime.now(),
+        );
         _lastServiceFix = (
           lat: lat,
           lng: lng,
@@ -755,7 +800,9 @@ mixin RideOrchestration<T extends ConsumerStatefulWidget> on ConsumerState<T> {
       // And a new fastest speed. Carrying the last ride's maximum into this one
       // is the same class of bug as inheriting its progress index.
       ref.read(rideSpeedProvider.notifier).reset();
+      ref.read(ridePositionProvider.notifier).state = null;
       ref.read(arrivalProvider.notifier).reset();
+      ref.read(rideTimesProvider.notifier).reset();
       // Liveness comes from the store, never from an assumption here.
       await ref.read(liveRideProvider.notifier).refresh();
     }
@@ -1284,9 +1331,12 @@ mixin RideOrchestration<T extends ConsumerStatefulWidget> on ConsumerState<T> {
   /// EVERY CALLER FIRES THIS UNAWAITED, so an error that left it went nowhere:
   /// no ride, no screen, no word. It now ends in the same sentence a refused
   /// start does, unless the ride did begin and only the screen after it failed.
-  Future<void> prepareAndStart(String destinationId) async {
+  Future<void> prepareAndStart(
+    String destinationId, {
+    String? knownOriginName,
+  }) async {
     try {
-      await _prepareAndStart(destinationId);
+      await _prepareAndStart(destinationId, knownOriginName);
     } catch (error, stackTrace) {
       onOrchestrationLog('Ride start failed: $error');
       CrashReporting.report(error, stackTrace);
@@ -1296,7 +1346,10 @@ mixin RideOrchestration<T extends ConsumerStatefulWidget> on ConsumerState<T> {
     }
   }
 
-  Future<void> _prepareAndStart(String destinationId) async {
+  Future<void> _prepareAndStart(
+    String destinationId,
+    String? knownOriginName,
+  ) async {
     // THE RIDE TO WHERE YOU ALREADY ARE. JourneyPlanner refuses it (it throws
     // on origin == destination), so plannedJourneyProvider holds an error, and
     // [start] then returns silently on a null journey: the rider tapped and
@@ -1323,7 +1376,7 @@ mixin RideOrchestration<T extends ConsumerStatefulWidget> on ConsumerState<T> {
     final report = await PreparingGate(
       permissions: permissions,
       audio: audio,
-    ).check(ref);
+    ).check(ref, originName: knownOriginName);
     if (!mounted) return;
 
     // ALWAYS PUSHED SINCE 26 AUG 2026, and the shortcut that used to sit here
@@ -1465,10 +1518,41 @@ mixin RideOrchestration<T extends ConsumerStatefulWidget> on ConsumerState<T> {
           final linesById =
               ref.watch(stationRepositoryProvider).valueOrNull?.linesById ??
               const <String, Line>{};
-          final screen = TravelModeScreen(
+          Future<void> endJourney() async {
+            // CLOSE FIRST, TIDY AFTER. The rider pressed a button that means
+            // "I am done"; making them watch a battery read and a database
+            // write is what "it takes time to go back to the Home Screen"
+            // was. The work is unchanged and still runs in the same order.
+            // Only its position relative to the screen closing moved.
+            await endRide();
+            if (routeContext.mounted && route.isActive) {
+              Navigator.of(routeContext).removeRoute(route);
+            }
+            await finishRide();
+          }
+
+          // SOS beside the sun and moon, on both faces of a running ride. The
+          // debug host keeps the ride surface it always had.
+          final corner = Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (resumesTravelModeScreen)
+                SosButton(
+                  key: const Key('open_help'),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => HelpScreen(journey: journey),
+                    ),
+                  ),
+                ),
+              const LightSwitch(),
+            ],
+          );
+
+          final Widget screen = TravelModeScreen(
             journey: journey,
             linesById: linesById,
-            corner: const LightSwitch(),
+            corner: corner,
             // WATCHED, NOT READ OFF THE HOST. A setState on the host does
             // NOT rebuild a pushed route, so the old field only reached the
             // screen when some OTHER provider next emitted. See
@@ -1480,8 +1564,11 @@ mixin RideOrchestration<T extends ConsumerStatefulWidget> on ConsumerState<T> {
             },
             reachedIndex: live?.reachedIndex ?? -1,
             atStation: live?.atStation ?? false,
-            etaLine: timingWords(ref.watch(arrivalProvider)),
-            nextMinutes: ref.watch(arrivalProvider).nextMinutes,
+            timing: ref.watch(arrivalProvider),
+            times: ref.watch(rideTimesProvider),
+            tripBar: resumesTravelModeScreen
+                ? (bar) => LiveSpeed(builder: bar)
+                : null,
             wakeChoice: wakeChoice,
             crowdMode: settings.crowdMode,
             pulseIntervalSeconds: settings.pulseIntervalSeconds,
@@ -1498,34 +1585,14 @@ mixin RideOrchestration<T extends ConsumerStatefulWidget> on ConsumerState<T> {
             // other route is: Screen 4 takes callbacks and knows nothing about
             // the navigator. Product host only, so the debug screen keeps the
             // ride surface it has always had.
-            onOpenSpeed: resumesTravelModeScreen
+            onOpenMap: resumesTravelModeScreen
                 ? () => Navigator.of(context).push(
                     MaterialPageRoute<void>(
-                      builder: (_) => SpeedScreen(
-                        // -1 until the first station is reached, and a lookup
-                        // by -1 throws: the whole screen came up gray.
-                        lineId: routeStops(journey, linesById)
-                            .elementAtOrNull(
-                              math.max(0, live?.reachedIndex ?? 0),
-                            )
-                            ?.lineId,
-                        stations: [for (final s in journey.chain) s.name],
-                      ),
+                      builder: (_) => MapScreen(journey: journey),
                     ),
                   )
                 : null,
-            onEndJourney: () async {
-              // CLOSE FIRST, TIDY AFTER. The rider pressed a button that means
-              // "I am done"; making them watch a battery read and a database
-              // write is what "it takes time to go back to the Home Screen"
-              // was. The work is unchanged and still runs in the same order.
-              // Only its position relative to the screen closing moved.
-              await endRide();
-              if (routeContext.mounted && route.isActive) {
-                Navigator.of(routeContext).removeRoute(route);
-              }
-              await finishRide();
-            },
+            onEndJourney: endJourney,
           );
 
           // THE LOCK. `canPop` follows the RIDE, not the screen: with no live
@@ -1547,7 +1614,22 @@ mixin RideOrchestration<T extends ConsumerStatefulWidget> on ConsumerState<T> {
             onPopInvokedWithResult: (didPop, _) {
               if (!didPop) _refuseLeavingRide(routeContext);
             },
-            child: screen,
+            child: switch (live?.wrongWay) {
+              final wrongWay? => WrongWayScreen(
+                originName: stationName(journey.originStationId),
+                destinationName: stationName(journey.destinationStationId),
+                nearName: stationName(wrongWay.stationId),
+                lineId: routeStops(journey, linesById).firstOrNull?.lineId,
+                startedAt: live?.startedAt,
+                at: wrongWay.at,
+                corner: corner,
+                onKeepGoing: () => unawaited(
+                  ref.read(liveRideProvider.notifier).dismissWrongWay(),
+                ),
+                onEndJourney: endJourney,
+              ),
+              null => screen,
+            },
           );
         },
       ),
@@ -1576,6 +1658,27 @@ mixin RideOrchestration<T extends ConsumerStatefulWidget> on ConsumerState<T> {
   /// WindDown.endNow() early-returns, so it has to be the normal ride teardown
   /// or the button would do nothing at all.
   Future<void> showArrival() async {
+    _arrivalOpen = true;
+    try {
+      await _showArrival();
+    } finally {
+      _arrivalOpen = false;
+    }
+  }
+
+  /// Ends this ride, which already has its history row, and starts one back to
+  /// the stop the rider missed. From the station they are standing at and not
+  /// from a fix: the app has just told them which platform they are on.
+  Future<void> _rideBack(String fromId, String toId) async {
+    await stop();
+    if (!mounted) return;
+    ref
+        .read(journeyDraftProvider.notifier)
+        .restore(originId: fromId, destinationId: toId, routeChainIds: null);
+    await prepareAndStart(toId, knownOriginName: stationName(fromId));
+  }
+
+  Future<void> _showArrival() async {
     if (!mounted) return;
     final persisted = await service.readPersistedRide();
     if (!mounted) return;
@@ -1650,7 +1753,26 @@ mixin RideOrchestration<T extends ConsumerStatefulWidget> on ConsumerState<T> {
             });
           }
           final counting = alerts.windDownLive;
+          final pinId = running?.alightStationId;
+          final times = ref.watch(rideTimesProvider);
+          final missed = pinId != null && _missedStop(running)
+              ? MissedStop(
+                  stopName: stationName(journey.destinationStationId),
+                  towardsName: ref
+                      .watch(stationRepositoryProvider)
+                      .valueOrNull
+                      ?.planner
+                      .towards(pinId, journey.destinationStationId)
+                      ?.name,
+                  passedAt: times.passedIndex == journey.chain.length - 1
+                      ? times.passedAt
+                      : null,
+                  onRideBack: () =>
+                      unawaited(_rideBack(pinId, journey.destinationStationId)),
+                )
+              : null;
           return ArrivalScreen(
+            missed: missed,
             destinationName: alightingAt,
             lineId: _lineInto(
               journey,
@@ -1891,6 +2013,16 @@ mixin RideOrchestration<T extends ConsumerStatefulWidget> on ConsumerState<T> {
 
             return SettingsScreen(
               settings: settings,
+              helpContactNames: [
+                for (final person
+                    in ref.watch(helpContactsProvider).valueOrNull ?? const [])
+                  person.label,
+              ],
+              onHelpContacts: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => const HelpContactsScreen(),
+                ),
+              ),
               availableLanguages: languages,
               versionLine: BuildInfo.versionLine,
               readiness: readinessRows(
@@ -1952,7 +2084,6 @@ mixin RideOrchestration<T extends ConsumerStatefulWidget> on ConsumerState<T> {
               onLanguage: notifier.setLanguage,
               onVersionLongPress: debugDoor,
               onSendRideLog: () => sendRideLog(context),
-              lineId: ref.watch(mostRiddenLineProvider).valueOrNull,
               onPreviewPulse: () {
                 final pulse = _pulsePreview ??= PulseOutput(
                   log: (_) {},

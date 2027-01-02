@@ -3,12 +3,14 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../theme/palette.dart';
+import 'breath.dart';
 
 /// Where the rider is: a solid dot in the line's colour, with a slow ring that
 /// breathes around it.
 ///
 /// THE ONE THING IN THE APP THAT MOVES BY ITSELF, at the owner's ask, because
-/// it is the one thing that is live. 2.4 seconds a breath, only the ring moves,
+/// it is the one thing that is live. 2.4 seconds a breath and a rest, at a rate
+/// an old phone can afford (see [Breath]), only the ring moves,
 /// and it holds still for a rider who has asked their phone for less motion.
 /// Its own repaint layer, so a breath repaints this and nothing else.
 class PositionDot extends StatefulWidget {
@@ -31,12 +33,8 @@ class PositionDot extends StatefulWidget {
   State<PositionDot> createState() => _PositionDotState();
 }
 
-class _PositionDotState extends State<PositionDot>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _breath = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 2400),
-  );
+class _PositionDotState extends State<PositionDot> {
+  final _breath = Breath();
 
   @override
   void didChangeDependencies() {
@@ -52,12 +50,11 @@ class _PositionDotState extends State<PositionDot>
 
   void _sync() {
     final still = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
-    if (widget.live && !still) {
-      if (!_breath.isAnimating) _breath.repeat();
+    // A screen on top of this one switches the tickers under it off.
+    if (widget.live && !still && TickerMode.valuesOf(context).enabled) {
+      _breath.start();
     } else {
-      _breath
-        ..stop()
-        ..value = 0;
+      _breath.stop();
     }
   }
 
@@ -95,7 +92,7 @@ class _DotPainter extends CustomPainter {
   final Color ground;
   final double radius;
   final double ring;
-  final Animation<double> breath;
+  final Breath breath;
 
   @override
   void paint(Canvas canvas, Size size) {

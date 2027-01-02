@@ -111,12 +111,14 @@ void main() {
     final standing = timing(estimate, i, now: after(3));
     expect(standing.held, isTrue);
     expect(standing.nextMinutes, isNull, reason: 'nobody knows when it moves');
-    expect(timingWords(standing), matches(r'^Held up, then \d+ to \d+ min$'));
+    expect(standing.held, isTrue);
+    expect(standing.arrival, isNotNull);
 
     final moving = timing(estimate, i, part: 0.8, now: after(4));
     expect(moving.held, isFalse);
     expect(moving.nextMinutes, isNotNull);
-    expect(timingWords(moving), startsWith('about '));
+    expect(moving.held, isFalse);
+    expect(moving.arrival, isNotNull);
   });
 
   test('held far from the stop is still said, with no number', () {
@@ -127,7 +129,8 @@ void main() {
       3,
       now: start.add(const Duration(minutes: 3)),
     );
-    expect(timingWords(standing), 'Held up');
+    expect(standing.held, isTrue);
+    expect(standing.arrival, isNull);
   });
 
   test('WAITING ON A PLATFORM FOR A TRAIN IS NOT A HELD TRAIN', () {
@@ -157,7 +160,7 @@ void main() {
     expect(early.arrival, isNull);
     expect(early.nextMinutes, greaterThanOrEqualTo(late.nextMinutes!));
     expect(late.nextMinutes, 1);
-    expect(timingWords(early), isNull);
+    expect(early.arrival, isNull);
   });
 
   test('a fix that could be anywhere is not used', () {
@@ -215,5 +218,99 @@ void main() {
     );
     expect(read({'arrival': <int>[]}).timing, noTiming);
     expect(arrivalWords((from: 8, to: 13)), 'about 8 to 13 min');
+  });
+
+  group('CLOCK TIMES ALONG THE LINE', () {
+    /// Rides from [from] at [share] of the normal time, a fix every 10 s.
+    ArrivalEstimate moving(double share, {int stations = 4}) {
+      final estimate = ride('kalyan', 'csmt');
+      var now = start;
+      for (var i = 0; i < stations; i++) {
+        final minutes = estimate
+            .legMinutes['${estimate.chain[i].id}>${estimate.chain[i + 1].id}']!;
+        final steps = (minutes * 60 * share / 10).round();
+        for (var s = 0; s < steps; s++) {
+          now = now.add(const Duration(seconds: 10));
+          timing(estimate, i, part: s / steps, now: now);
+        }
+      }
+      return estimate;
+    }
+
+    test('they run forward and stop at fifteen minutes', () {
+      final estimate = moving(1);
+      final known = [for (final at in estimate.times.expected) ?at];
+      expect(known.length, greaterThan(1));
+      for (var i = 1; i < known.length; i++) {
+        expect(known[i].isAfter(known[i - 1]), isTrue);
+      }
+      final now = start.add(const Duration(hours: 1));
+      expect(known.last.isBefore(now), isTrue);
+      expect(
+        known.last.difference(known.first).inMinutes,
+        lessThanOrEqualTo(ArrivalEstimate.maxClockMinutes),
+      );
+      expect(estimate.times.expected.last, isNull, reason: 'CSMT is far off');
+    });
+
+    test('a fast train is given less time than a slow one', () {
+      double span(ArrivalEstimate e) {
+        final known = [for (final at in e.times.expected) ?at];
+        return known[1].difference(known[0]).inSeconds.toDouble();
+      }
+
+      expect(span(moving(0.6)), lessThan(span(moving(1))));
+    });
+
+    test('one wild fix leaves the times as they were', () {
+      final estimate = moving(1);
+      final before = estimate.times;
+      timing(
+        estimate,
+        3,
+        accuracyM: 900,
+        now: start.add(const Duration(minutes: 20)),
+      );
+      expect(estimate.times, before);
+    });
+  });
+
+  test('THE DISTANCE COUNTS DOWN between two stations, not in one jump', () {
+    final estimate = ride('kalyan', 'thane');
+    final seen = <double>[];
+    for (var i = 0; i < 3; i++) {
+      for (final part in [0.1, 0.5, 0.9]) {
+        timing(estimate, i, part: part);
+        seen.add(estimate.times.kmLeft!);
+      }
+    }
+    for (var i = 1; i < seen.length; i++) {
+      // Whole kilometres far out, so two readings may share one.
+      expect(seen[i], lessThanOrEqualTo(seen[i - 1]), reason: '$seen');
+    }
+    expect(seen.toSet().length, greaterThan(5), reason: '$seen');
+    timing(estimate, 2, part: 0.1, accuracyM: 900);
+    expect(
+      estimate.times.kmLeft,
+      seen.last,
+      reason: 'a wild fix moves nothing',
+    );
+    timing(estimate, estimate.chain.length - 2, part: 0.99);
+    expect(estimate.times.kmLeft, lessThan(0.3));
+  });
+
+  test('the times cross from the service to the screen whole', () {
+    final at = DateTime(2026, 12, 31, 18, 53);
+    final events = parseServiceData({
+      'stationTimes': [0, 0, at.millisecondsSinceEpoch],
+      'passedIndex': 1,
+      'passedAt': start.millisecondsSinceEpoch,
+      'kmLeft': 7.4,
+    });
+    final times = events.whereType<StationTimesEstimated>().single.times;
+    expect(times.at(2), at);
+    expect(times.at(1), start);
+    expect(times.at(0), isNull);
+    expect(times.kmLeft, 7.4);
   });
 }

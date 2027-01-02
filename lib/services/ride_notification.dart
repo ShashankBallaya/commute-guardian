@@ -2,8 +2,12 @@ import '../models/app_settings.dart';
 import '../models/station.dart';
 import 'arrival_estimate.dart';
 
-/// The second line of the ongoing Travel Mode notification, rebuilt every time
-/// the ride's position changes.
+/// What a locked phone says during a ride: the next station and its minutes
+/// first, because that is what a rider looks for, and then how far it still is
+/// and where the alarm starts.
+///
+/// The words of the ongoing Travel Mode notification, rebuilt every time the
+/// ride's position changes.
 ///
 /// A FREE FUNCTION BECAUSE THE CALL SITE CANNOT BE TESTED, the same reason
 /// `alarm_volume_answer.dart` is one. The only caller is inside the foreground
@@ -27,7 +31,11 @@ import 'arrival_estimate.dart';
   required bool atStation,
   required AppLanguage language,
   ArrivalRange? arrival,
+  int? nextMinutes,
   bool held = false,
+  int? wakesAt,
+  Set<String> changes = const {},
+  Station? carriedTo,
 }) {
   // NOTHING HERE MAY THROW. The only caller runs in the foreground service
   // isolate, which has no screen, so an exception is SILENT: the ride stops
@@ -48,28 +56,45 @@ import 'arrival_estimate.dart';
 
   // Arrived. There is nothing left to count and the ride is about to end.
   if (remaining <= 0) {
+    // Carried past it. The same words as the screen and the voice.
+    if (carriedTo != null) {
+      return (
+        title: 'You passed ${name(reached)}',
+        text: 'Get off here, at ${carriedTo.nameIn(language)}',
+      );
+    }
     return (title: 'Travel Mode', text: 'At ${name(reached)}');
   }
-
-  // THE LAST LEG NAMES THE ARRIVAL RATHER THAN COUNTING IT. "1 stops to go"
-  // is the tell of a counter nobody read on a phone, and the rider on that leg
-  // does not want a number anyway: they want to know the next doors that open
-  // are theirs.
-  final title = remaining == 1 ? 'Your stop is next' : '$remaining stops to go';
 
   // AT a station names the platform the rider can see out of the window, which
   // is the one thing they can check the app against. Between stations there is
   // nothing to check, so it names what is coming instead.
-  final where = atStation
+  final next = name(reached + 1);
+  final title = atStation
       ? 'At ${name(reached)}'
-      : 'Next: ${name(reached + 1)}';
-  // Short, because a lock screen cuts the end off: that it is standing is the
-  // news, and the app has the rest.
-  if (held) return (title: title, text: '$where. Held up');
-  if (arrival == null) return (title: title, text: where);
+      : nextMinutes == null || held
+      ? 'Next: $next'
+      : 'Next: $next, in $nextMinutes min';
+
+  // THE LAST LEG NAMES THE ARRIVAL RATHER THAN COUNTING IT: the rider on it
+  // wants to know that the next doors that open are theirs.
+  final end = name(chain.length - 1);
+  final left = remaining == 1
+      ? 'Your stop is next'
+      : arrival != null && !held
+      ? '$end in ${arrivalWords(arrival)}'
+      : '$remaining stations to $end';
+  final sentences = [
+    if (held) 'Held up',
+    left,
+    if (remaining > 1 && changes.contains(chain[reached + 1].id))
+      'Change at $next'
+    else if (wakesAt != null && wakesAt > reached && wakesAt < chain.length)
+      'Wakes you at ${name(wakesAt)}',
+  ];
   return (
     title: title,
-    text: '$where. ${name(chain.length - 1)} in ${arrivalWords(arrival)}',
+    text: sentences.length == 1 ? left : '${sentences.join('. ')}.',
   );
 }
 

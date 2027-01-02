@@ -61,6 +61,7 @@ skills-lock.json
 
 # OSM query cache for tool/build_stations.py (regenerate with the script)
 tool/.osm_cache.json
+tool/.osm_map_cache.json
 
 # Personal Dart/Flutter learning workspace (/teach), not part of the app
 teaching/

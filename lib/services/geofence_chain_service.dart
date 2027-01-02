@@ -35,6 +35,7 @@ import 'ride_progress.dart';
 import 'thermal_gateway.dart';
 import 'ride_timeout.dart';
 import 'self_audio_interruption.dart';
+import 'route_legs.dart';
 import 'spoken_copy.dart';
 import 'wake_alert_output.dart';
 import 'wake_escalation.dart';
@@ -67,6 +68,7 @@ class GeofenceChainService {
     this.onAlarmAnswered,
     this.onWindDownLive,
     this.onAlightingAt,
+    this.onWrongWay,
     this.onAutoOff,
     this.onIosToneCommand,
     this.onIosVibrate,
@@ -185,6 +187,10 @@ class GeofenceChainService {
   /// rung both fell into: the flag is not the state.
   final void Function(String stationId)? onAlightingAt;
 
+  /// The rider reached [stationId], one stop the wrong way, or null once they are
+  /// back on the route. At most one of each per ride.
+  final void Function(String? stationId)? onWrongWay;
+
   /// The auto-off countdown expired (or [End now] was pressed): the ride is
   /// over and the whole service should tear itself down. Owned by the
   /// handler because only it may stop the foreground service.
@@ -213,6 +219,22 @@ class GeofenceChainService {
   /// chain, which is the shape that cost Churchgate its alarm.
   List<Station> get chain => _journey?.chain ?? const [];
   AppLanguage get language => _language;
+
+  /// The alarm the rider asked for, which the lock screen states.
+  bool get wakeEnabled => _wakeEnabled;
+
+  /// Which line each part of this ride runs on, for the colours of the lock
+  /// screen card.
+  List<RouteLeg> get legs => _legs;
+  List<RouteLeg> _legs = const [];
+
+  /// The station to get off at, for a rider who was carried past their stop.
+  Station? get carriedTo {
+    for (final pin in _journey?.overshootStations ?? const <Station>[]) {
+      if (pin.id == _alightStationId) return pin;
+    }
+    return null;
+  }
 
   /// Where the rider changes trains. The arrival estimate stays silent until
   /// the last change is behind them: nobody knows how long the wait will be.
@@ -511,6 +533,7 @@ class GeofenceChainService {
       );
     }
     _journey = journey;
+    _legs = routeLegs([for (final s in journey.chain) s.id], repo.linesById);
     _language = language;
     _copy = SpokenCopy(language);
     if (language != AppLanguage.english) {
@@ -745,11 +768,26 @@ class GeofenceChainService {
     final destinationName = journey.chain
         .firstWhere((s) => s.id == journey.destinationStationId)
         .nameIn(language);
+    final originName = journey.chain.first.nameIn(language);
     final welcomeBody = _copy.welcomeBody(
       routeAlreadySpoken: routeAlreadySpoken,
-      origin: journey.chain.first.nameIn(language),
+      origin: originName,
       destination: destinationName,
     );
+    // A ride that comes back is not a new one. On 31 Dec 2026 a resume spoke
+    // the whole 14 s welcome as the train left Ghansoli. The clock tells the
+    // two apart, because a resume keeps the start time of the first ride, and
+    // so does a service the OS recreated.
+    if (rideStartedAt != null &&
+        DateTime.now().difference(rideStartedAt) > _resumedAfter) {
+      final line = _copy.rideContinues(
+        origin: originName,
+        destination: destinationName,
+      );
+      _log('SPEAK resumed: $line');
+      unawaited(_speak(line));
+      return;
+    }
     // THE GREETING CLIP IS ENGLISH AUDIO, bundled in the APK (it is not part
     // of the pushed pack), so it may only greet an English ride. The other
     // two languages take the TTS path, which speaks the same sentence in the
@@ -930,6 +968,9 @@ class GeofenceChainService {
       _reopeningLocation = false;
     }
   }
+
+  /// A start time older than this is a ride that was already under way.
+  static const _resumedAfter = Duration(minutes: 1);
 
   /// The one place the spoken greeting sentence joins the route line, so the
   /// clipless path and the clip-failure path cannot drift apart.
@@ -2510,7 +2551,8 @@ class GeofenceChainService {
       'accuracy ${location.accuracy.toStringAsFixed(0)}m, '
       'speed ${location.speed.toStringAsFixed(1)}m/s, '
       'heading ${location.heading.toStringAsFixed(0)}, '
-      'mock ${location.isMock}',
+      'mock ${location.isMock}, '
+      'speed accuracy ${location.speedAccuracy.toStringAsFixed(1)}',
     );
 
     // RideProgress, fed by every raw fix, is the single source of spoken
@@ -2647,10 +2689,7 @@ class GeofenceChainService {
                 now,
                 stationId: announcement.stationId,
                 changeHere:
-                    journey?.interchanges.any(
-                      (i) => i.stationId == announcement.stationId,
-                    ) ??
-                    false,
+                    journey?.isChangeStation(announcement.stationId) ?? false,
                 endsWatch:
                     announcement.kind == AnnouncementKind.overshoot ||
                     (announcement.kind == AnnouncementKind.arrival &&
@@ -2887,6 +2926,8 @@ class GeofenceChainService {
           unawaited(_speak(text));
         case RideHealthNote(:final reason):
           _log('HEALTH $reason.');
+        case RideHealthWrongWay(:final stationId):
+          _guard('wrong way', () => onWrongWay?.call(stationId));
       }
     }
   }

@@ -322,7 +322,7 @@ class _Step extends StatelessWidget {
           end: Offset.zero,
         ).animate(progress),
         child: CustomPaint(
-          painter: isLast ? null : _StepLine(context.palette.central),
+          painter: isLast ? null : _StepLine(context.palette.action),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -335,7 +335,7 @@ class _Step extends StatelessWidget {
                 decoration: BoxDecoration(
                   color: context.palette.ground,
                   shape: BoxShape.circle,
-                  border: Border.all(color: context.palette.central, width: 3),
+                  border: Border.all(color: context.palette.action, width: 3),
                 ),
                 child: Text(
                   '$number',

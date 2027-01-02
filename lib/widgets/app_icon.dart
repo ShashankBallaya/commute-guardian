@@ -22,6 +22,20 @@ enum AppGlyph {
   arrow('M5 12h14M13 6l6 6l-6 6'),
   check('M5 12.5l4.5 4.5l9.5 -10'),
   clear('M6 6l12 12M18 6l-12 12'),
+  bell(
+    'M6 10a6 6 0 0 1 12 0q0 5 2.5 7h-17q2.5 -2 2.5 -7z'
+    'M10 20.5q2 1.8 4 0',
+  ),
+  phone(
+    'M6 3h3l2 5l-2.5 1.5a11 11 0 0 0 6 6l1.5 -2.5l5 2v3a3 3 0 0 1 -3 3'
+    'a15 15 0 0 1 -15 -15a3 3 0 0 1 3 -3z',
+  ),
+  message('M4 5h16v11h-10l-5 4v-4h-1z'),
+
+  /// A folded sheet.
+  map(
+    'M9 4l-6 2.5v13.5l6 -2.5l6 2.5l6 -2.5v-13.5l-6 2.5zM9 4v13.5M15 6.5v13.5',
+  ),
   lock(
     'M7 11h10a2 2 0 0 1 2 2v6a2 2 0 0 1 -2 2h-10a2 2 0 0 1 -2 -2v-6'
     'a2 2 0 0 1 2 -2M8 11v-3a4 4 0 0 1 8 0v3',
@@ -54,6 +68,12 @@ class AppIcon extends StatelessWidget {
   );
 }
 
+final _paths = <AppGlyph, ui.Path>{};
+
+/// [glyph] on its 24 grid, for a painter that draws it among other things.
+ui.Path glyphPath(AppGlyph glyph) =>
+    _paths.putIfAbsent(glyph, () => parseLinePath(glyph.path));
+
 class _GlyphPainter extends CustomPainter {
   const _GlyphPainter(this.glyph, this.color, this.weight);
 
@@ -61,13 +81,11 @@ class _GlyphPainter extends CustomPainter {
   final Color color;
   final double weight;
 
-  static final _paths = <AppGlyph, ui.Path>{};
-
   @override
   void paint(Canvas canvas, Size size) {
     canvas.scale(size.width / 24);
     canvas.drawPath(
-      _paths.putIfAbsent(glyph, () => parseLinePath(glyph.path)),
+      glyphPath(glyph),
       Paint()
         ..color = color
         ..style = PaintingStyle.stroke

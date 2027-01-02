@@ -83,13 +83,18 @@ class SettingsScreen extends StatelessWidget {
     this.onTryAlarm,
     this.onPracticeRide,
     this.alarmPlaying = false,
-    this.lineId,
     this.onVersionLongPress,
     this.onSendRideLog,
     this.oemBrandLabel,
     this.onOpenOemGuidance,
     this.oemAcknowledged = false,
+    this.helpContactNames = const [],
+    this.onHelpContacts,
   });
+
+  /// The people SOS on a ride can message.
+  final List<String> helpContactNames;
+  final VoidCallback? onHelpContacts;
 
   final AppSettings settings;
   final List<ReadinessItem> readiness;
@@ -131,10 +136,6 @@ class SettingsScreen extends StatelessWidget {
   /// Opens the practice ride. Null hides the row, as a live ride does.
   final VoidCallback? onPracticeRide;
 
-  /// The line this rider rides most, for the colour of the switches. Central
-  /// before a first ride.
-  final String? lineId;
-
   /// Opens the share sheet on the rider's recent ride logs. Null hides the row
   /// entirely, which is what a widget test that does not care gets.
   final VoidCallback? onSendRideLog;
@@ -153,7 +154,6 @@ class SettingsScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    final line = palette.line(lineId);
     final small = TextStyle(
       fontSize: TypeScale.small,
       fontWeight: FontWeight.w600,
@@ -176,13 +176,14 @@ class SettingsScreen extends StatelessWidget {
               child: ListView(
                 padding: const EdgeInsets.fromLTRB(22, 4, 22, 24),
                 children: [
-                  _readiness(line),
+                  _readiness(),
                   if (oemBrandLabel != null && onOpenOemGuidance != null)
                     _oem(),
-                  if (onTryAlarm case final tryAlarm?) _alarm(tryAlarm, line),
-                  _pulse(line),
-                  _announcements(line),
-                  _privacy(line),
+                  if (onTryAlarm case final tryAlarm?) _alarm(tryAlarm),
+                  if (onHelpContacts case final edit?) _help(edit),
+                  _pulse(),
+                  _announcements(),
+                  _privacy(),
                   if (onSendRideLog != null) _rideLog(),
                   const SizedBox(height: 28),
                   Text(
@@ -211,14 +212,12 @@ class SettingsScreen extends StatelessWidget {
     );
   }
 
-  Widget _readiness(Color line) => _Section(
+  Widget _readiness() => _Section(
     title: 'Travel Mode readiness',
     subtitle:
         'What the app needs to wake you while your phone is locked '
         'in a pocket.',
-    children: [
-      for (final item in readiness) _ReadinessRow(item: item, line: line),
-    ],
+    children: [for (final item in readiness) _ReadinessRow(item: item)],
   );
 
   /// THE SECOND PERMISSION, the one no app can grant or read. It sits right
@@ -238,7 +237,7 @@ class SettingsScreen extends StatelessWidget {
     ],
   );
 
-  Widget _alarm(VoidCallback tryAlarm, Color line) => _Section(
+  Widget _alarm(VoidCallback tryAlarm) => _Section(
     title: 'Wake-up alarm',
     subtitle: 'Hear what wakes you before your stop.',
     children: [
@@ -251,7 +250,6 @@ class SettingsScreen extends StatelessWidget {
                 trailing: SmallButton(
                   key: const Key('settings_stop_alarm'),
                   label: 'Stop',
-                  line: line,
                   onTap: tryAlarm,
                 ),
               )
@@ -261,7 +259,6 @@ class SettingsScreen extends StatelessWidget {
                 trailing: SmallButton(
                   key: const Key('settings_try_alarm'),
                   label: 'Play',
-                  line: line,
                   onTap: tryAlarm,
                 ),
               ),
@@ -272,14 +269,29 @@ class SettingsScreen extends StatelessWidget {
           trailing: SmallButton(
             key: const Key('settings_practice_ride'),
             label: 'Start',
-            line: line,
             onTap: practise,
           ),
         ),
     ],
   );
 
-  Widget _pulse(Color line) => _Section(
+  Widget _help(VoidCallback edit) => _Section(
+    title: 'SOS on a ride',
+    subtitle:
+        'Opens a call to 112 or 139, or a message to your people. Nothing is '
+        'sent until you press send.',
+    children: [
+      _LinkRow(
+        key: const Key('settings_help_contact'),
+        label: helpContactNames.isEmpty
+            ? 'Add emergency contacts'
+            : helpContactNames.join(', '),
+        onTap: edit,
+      ),
+    ],
+  );
+
+  Widget _pulse() => _Section(
     title: 'Pocket Pulse',
     // "with you", not "in your pocket": many riders carry the phone in a bag,
     // and the pulse never proved possession, only that the sound still reaches
@@ -304,7 +316,6 @@ class SettingsScreen extends StatelessWidget {
         value: settings.crowdMode,
         onChanged: onCrowdMode,
         switchKey: const Key('settings_crowd_mode'),
-        line: line,
       ),
       // ON BOTH PLATFORMS. An iPhone buzzed 7 times out of 7 from a locked
       // pocket (`docs/adr/0003`), so hiding this there would leave a rider
@@ -315,7 +326,6 @@ class SettingsScreen extends StatelessWidget {
         value: settings.vibrateWithPulse,
         onChanged: onVibrateWithPulse,
         switchKey: const Key('settings_vibrate'),
-        line: line,
       ),
       if (onPreviewPulse case final hear?)
         _Row(
@@ -323,14 +333,13 @@ class SettingsScreen extends StatelessWidget {
           trailing: SmallButton(
             key: const Key('settings_preview_pulse'),
             label: 'Play',
-            line: line,
             onTap: hear,
           ),
         ),
     ],
   );
 
-  Widget _announcements(Color line) => _Section(
+  Widget _announcements() => _Section(
     title: 'Announcements',
     children: [
       _SwitchRow(
@@ -344,7 +353,6 @@ class SettingsScreen extends StatelessWidget {
         value: settings.announceEveryStation,
         onChanged: onAnnounceEveryStation,
         switchKey: const Key('settings_announce_every'),
-        line: line,
       ),
       _LanguagePicker(
         available: availableLanguages,
@@ -354,7 +362,7 @@ class SettingsScreen extends StatelessWidget {
     ],
   );
 
-  Widget _privacy(Color line) => _Section(
+  Widget _privacy() => _Section(
     title: 'Privacy',
     children: [
       _SwitchRow(
@@ -363,7 +371,6 @@ class SettingsScreen extends StatelessWidget {
         value: settings.shareAnonymousUsage,
         onChanged: onShareAnonymousUsage,
         switchKey: const Key('settings_share_usage'),
-        line: line,
       ),
     ],
   );
@@ -520,10 +527,9 @@ class _LinkRow extends StatelessWidget {
 }
 
 class _ReadinessRow extends StatelessWidget {
-  const _ReadinessRow({required this.item, required this.line});
+  const _ReadinessRow({required this.item});
 
   final ReadinessItem item;
-  final Color line;
 
   @override
   Widget build(BuildContext context) {
@@ -538,7 +544,6 @@ class _ReadinessRow extends StatelessWidget {
           ? SmallButton(
               key: Key('settings_fix_${item.label}'),
               label: 'Fix',
-              line: line,
               onTap: onFix,
             )
           : item.state == ReadinessState.ok
@@ -565,7 +570,6 @@ class _SwitchRow extends StatelessWidget {
     required this.value,
     required this.onChanged,
     required this.switchKey,
-    required this.line,
     this.detail,
   });
 
@@ -574,7 +578,6 @@ class _SwitchRow extends StatelessWidget {
   final bool value;
   final ValueChanged<bool> onChanged;
   final Key switchKey;
-  final Color line;
 
   @override
   Widget build(BuildContext context) {
@@ -596,7 +599,6 @@ class _SwitchRow extends StatelessWidget {
               key: switchKey,
               value: value,
               onChanged: onChanged,
-              line: line,
             ),
           ),
         ),

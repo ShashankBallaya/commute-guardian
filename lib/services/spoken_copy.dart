@@ -393,6 +393,18 @@ class SpokenCopy {
           'दरवाज्याजवळ किंवा खिडकीजवळ जा.',
   };
 
+  /// A ride that was cut off and has come back. The route is in it because on
+  /// this path nothing else confirms it.
+  String rideContinues({required String origin, required String destination}) =>
+      switch (language) {
+        AppLanguage.english =>
+          'Travel Mode is on again, from $origin to $destination.',
+        AppLanguage.hindi =>
+          'ट्रैवल मोड फिर से चालू है, $origin से $destination तक।',
+        AppLanguage.marathi =>
+          'ट्रॅव्हल मोड पुन्हा सुरू आहे, $origin ते $destination पर्यंत.',
+      };
+
   /// A stall. Gentle, and it says nothing about why: the app cannot tell a
   /// signal failure at Diva from a chain snatching at Mumbra, and a guess is
   /// the thing a rider quotes back at it.
