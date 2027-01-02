@@ -3,54 +3,40 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&display=swap">
-<title>How to use it - Commute Guardian</title>
+<title>How to use it, Commute Guardian</title>
 <meta name="description" content="A plain guide to Commute Guardian: how to set it up, what you hear on the train, how the alarm works, and what to do if it goes wrong.">
-<style>
-  /* Same system as / and /privacy/: Instrument Sans over the system stack, no
-     colours of our own, and color-scheme does light and dark for us. Anything
-     added here is added to all three pages or not at all. */
-  :root { color-scheme: light dark; }
-  body {
-    max-width: 44rem; margin: 0 auto; padding: 2.5rem 1.25rem 5rem;
-    font: 16px/1.65 "Instrument Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  }
-  h1 { font-size: 1.75rem; margin-bottom: .25rem; }
-  h2 { font-size: 1.15rem; margin-top: 2.25rem; }
-  h3 { font-size: 1rem; margin-top: 1.5rem; margin-bottom: .3rem; }
-  .date { opacity: .7; font-size: .9rem; margin-top: 0; }
-  .lede { font-size: 1.05rem; }
-  .muted { opacity: .7; font-size: .95rem; }
-  ul, ol { padding-left: 1.2rem; }
-  li { margin: .35rem 0; }
-  code { font-size: .9em; }
-  /* What the phone says out loud. Set apart because it is speech, not prose. */
-  blockquote {
-    margin: .75rem 0; padding: .1rem 0 .1rem .9rem;
-    border-left: 2px solid rgba(128,128,128,.45);
-  }
-  blockquote p { margin: .3rem 0; }
-  blockquote .when {
-    display: block; font-size: .8rem; opacity: .65;
-    text-transform: uppercase; letter-spacing: .06em;
-  }
-  table { border-collapse: collapse; width: 100%; margin: 1rem 0; font-size: .95rem; }
-  th, td { text-align: left; padding: .5rem .6rem; border-bottom: 1px solid rgba(128,128,128,.35); vertical-align: top; }
-  hr { border: 0; border-top: 1px solid rgba(128,128,128,.35); margin: 2.5rem 0; }
-</style>
+<meta property="og:title" content="How to use it, Commute Guardian">
+<meta property="og:description" content="A plain guide to Commute Guardian: how to set it up, what you hear on the train, how the alarm works, and what to do if it goes wrong.">
+<meta property="og:image" content="https://commute-guardian.pages.dev/img/icon-512.png">
+<link rel="icon" href="/img/icon-48.png">
+<link rel="apple-touch-icon" href="/img/icon-180.png">
+<link rel="preload" href="/fonts/hanken-grotesk.woff2" as="font" type="font/woff2" crossorigin>
+<script>
+  // Before the first paint, so the page never flashes the other colour.
+  (() => {
+    let kept; try { kept = localStorage.getItem('theme'); } catch {}
+    const d = document.documentElement;
+    d.dataset.theme = kept || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+    d.classList.add('js');
+  })();
+</script>
+<link rel="stylesheet" href="/site.css">
+<script src="/site.js" defer></script>
 </head>
 <body>
-
+<header class="wrap top">
+  <a class="brand" href="/">Commute Guardian</a>
+  <nav aria-label="Pages"><a href="/guide/" aria-current=page>How to use it</a><a href="/privacy/">Privacy</a><button class="light" type="button" aria-label="Dark or light screen"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><g class="on-dark"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></g><path class="on-light" d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/></svg></button></nav>
+</header>
+<main class="wrap read has-toc"><nav class="toc" aria-label="On this page"><ol><li><a href="#the-whole-thing-in-five-lines">In five lines</a></li><li><a href="#set-it-up-once">Set it up once</a></li><li><a href="#your-first-ride">Your first ride</a></li><li><a href="#what-you-will-hear">What you will hear</a></li><li><a href="#when-it-wakes-you">When it wakes you</a></li><li><a href="#when-you-arrive">When you arrive</a></li><li><a href="#pocket-pulse-if-you-want-it">Pocket Pulse</a></li><li><a href="#if-you-need-help-on-a-ride">If you need help</a></li><li><a href="#settings-worth-knowing">Settings</a></li><li><a href="#if-something-goes-wrong">If something goes wrong</a></li><li><a href="#honest-limits-today">Honest limits</a></li></ol></nav><article class="prose">
 <h1>How to use Commute Guardian</h1>
-<p class="date">For closed testers. Last updated 2 September 2026.</p>
+<p class="date">For closed testers. Last updated 2 January 2027.</p>
 
 <p class="lede">Commute Guardian names every station in your earphones and wakes
 you before your stop. You start it, put the phone away, and stop looking out of
 the window. This page is everything you need, in the order you will meet it.</p>
 
-<h2>The whole thing in five lines</h2>
+<h2 id="the-whole-thing-in-five-lines">The whole thing in five lines</h2>
 <ul>
   <li>You tell it where you are going. It works out the rest.</li>
   <li>Put the phone in your pocket or bag. You never have to look at it.</li>
@@ -59,9 +45,8 @@ the window. This page is everything you need, in the order you will meet it.</p>
   <li>It needs no internet during the ride, and your location leaves your phone only if you send it.</li>
 </ul>
 
-<hr>
 
-<h2>Set it up once</h2>
+<h2 id="set-it-up-once">Set it up once</h2>
 <p>Ten minutes, at home, on wifi. Not on the platform.</p>
 
 <h3>1. Install it</h3>
@@ -75,31 +60,17 @@ same Google account you gave me.</p>
   <li>The first one adds you to the test. Press <code>Become a tester</code>.</li>
   <li>The second one is the Play Store page. Install from there.</li>
 </ol>
-<p class="muted">If Play says the app was not found, wait a few minutes after
+<p class="soft">If Play says the app was not found, wait a few minutes after
 joining and reload. If I sent you an APK file to install by hand at any point,
 uninstall that one first, and know that the journeys saved in it go with it.</p>
 
 <h3>2. Answer the questions it asks on first open</h3>
-<table>
-  <tr><th>What it asks for</th><th>Why it matters to you</th></tr>
-  <tr>
-    <td>Location, all the time</td>
-    <td>This is the whole app. Without it nothing is announced and nothing wakes
-        you. Android asks a second time on its own screen. Choose
-        <code>Allow all the time</code>. It is easy to miss.</td>
-  </tr>
-  <tr>
-    <td>Notifications</td>
-    <td>The ride controls live in your notification shade, so you can end a
-        journey without unlocking the phone.</td>
-  </tr>
-  <tr>
-    <td>Battery, on some phones</td>
-    <td>Xiaomi, Redmi, realme, oppo, vivo and a few others put background apps
-        to sleep. If yours is one of them the app shows the exact steps for your
-        brand. Please do them, or a ride can die quietly in your pocket.</td>
-  </tr>
-</table>
+<dl class="rows"><div><dt>Location, all the time</dt><dd>This is the whole app. Without it nothing is announced and nothing wakes
+you. Android asks a second time on its own screen. Choose
+<code>Allow all the time</code>. It is easy to miss.</dd></div><div><dt>Notifications</dt><dd>The ride controls live in your notification shade, so you can end a
+journey without unlocking the phone.</dd></div><div><dt>Battery, on some phones</dt><dd>Xiaomi, Redmi, realme, oppo, vivo and a few others put background apps
+to sleep. If yours is one of them the app shows the exact steps for your
+brand. Please do them, or a ride can die quietly in your pocket.</dd></div></dl>
 
 <h3>3. Two things about your earphones</h3>
 <p>The voice and the alarm go to your earphones first. With no earphones
@@ -110,12 +81,16 @@ connected, everything plays out loud on the phone speaker instead.</p>
       speaker. Worth knowing before you rely on it.</li>
 </ul>
 
-<hr>
 
-<h2>Your first ride</h2>
-<p>Start it on the platform, or as you sit down. Everything after step 5
+<h3>4. Do the practice ride</h3>
+<p>It plays a short ride at home: the stations, a locked phone and the alarm.
+Some phones block sound when they are locked, and this finds it out before a
+train does. You can do it again at any time from Settings.</p>
+
+<h2 id="your-first-ride">Your first ride</h2>
+<p>Start it on the platform, or as you sit down. Once the ride begins, the rest
 happens without you.</p>
-<ol>
+<ol class="line">
   <li><strong>Press <code>New journey</code>.</strong> The home screen has one
       main button.</li>
   <li><strong>Type where you are going.</strong> The box says
@@ -135,45 +110,25 @@ happens without you.</p>
       not need to keep the app open, and you do not need to keep checking.</li>
 </ol>
 
-<hr>
 
-<h2>What you will hear</h2>
-<p>Every announcement is in English for now.</p>
-<blockquote>
-  <span class="when">As you reach a station</span>
-  <p>Now approaching Dombivli.</p>
-</blockquote>
-<blockquote>
-  <span class="when">Once you are past it</span>
-  <p>You have passed Dombivli.</p>
-</blockquote>
-<blockquote>
-  <span class="when">If your route needs a train change</span>
-  <p>Your train change at Dadar is next.</p>
-</blockquote>
-<p class="muted">If naming every station is too much, there is a switch in
+<h2 id="what-you-will-hear">What you will hear</h2>
+<p>The voice is in English. You can change it to Hindi or Marathi in Settings,
+under Announcements, if your phone has that voice.</p>
+<div class="heard"><div><p class="soft">As you reach a station</p><p class="say">“Now approaching Dombivli.”</p></div><button class="btn" type="button" data-voice="dombivli__approach"><span class="bars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span><span>Hear it</span></button></div>
+<div class="heard"><div><p class="soft">Once you are past it</p><p class="say">“You have passed Dombivli.”</p></div><button class="btn" type="button" data-voice="dombivli__passed"><span class="bars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span><span>Hear it</span></button></div>
+<div class="heard"><div><p class="soft">If your route needs a train change</p><p class="say">“Your train change at Dadar is next.”</p></div></div>
+<p class="soft">If naming every station is too much, there is a switch in
 Settings. Turned off, it announces only your own stop and any train change.</p>
 
-<h2>When it wakes you</h2>
+<h2 id="when-it-wakes-you">When it wakes you</h2>
 <p>This is the part the whole app exists for, so it is deliberately hard to
 sleep through. As the train reaches the station before yours, it speaks
 first, politely.</p>
-<blockquote>
-  <span class="when">The check in</span>
-  <p>Your stop, Kalyan, is next. Tap your earphones, or press the I am awake
-     button, to show you are awake.</p>
-</blockquote>
+<div class="heard"><div><p class="soft">The check in</p><p class="say">“Your stop, Kalyan, is next. Tap your earphones, or press the I am awake button, to show you are awake.”</p></div><button class="btn" type="button" data-voice="kalyan__wake_checkin"><span class="bars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span><span>Hear it</span></button></div>
 <p>If you do not answer, it becomes an alarm that gets louder every fifteen
 seconds, and vibrates.</p>
-<blockquote>
-  <span class="when">The alarm</span>
-  <p>Wake up! Wake up. Your stop, Kalyan, is next.</p>
-</blockquote>
+<div class="heard"><div><p class="soft">The alarm</p><p class="say">“Wake up! Wake up. Your stop, Kalyan, is next.”</p></div><button class="btn" type="button" data-voice="kalyan__wake_up_stop"><span class="bars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span><span>Hear it</span></button></div>
 
-<p class="muted"><strong>Known wording bug, 2 September.</strong> The ride
-screen currently says "2 stations before". That sentence is wrong and the app is
-not: the alarm arms at the station immediately before yours. It is being
-corrected in the next build, so please do not report it.</p>
 
 <h3>How to stop it</h3>
 <ul>
@@ -182,11 +137,11 @@ corrected in the next build, so please do not report it.</p>
   <li>Or press play or pause on your earphones, without taking the phone out at
       all.</li>
 </ul>
-<p class="muted">The back button will not dismiss it, on purpose. The alarm
+<p class="soft">The back button will not dismiss it, on purpose. The alarm
 keeps sounding until you actually answer, and it gives up one station past
 yours so it is not still shouting at you on the platform.</p>
 
-<h2>When you arrive</h2>
+<h2 id="when-you-arrive">When you arrive</h2>
 <p>The app does not switch off the moment you arrive. It stays on while you get
 off, and offers two buttons.</p>
 <ul>
@@ -197,11 +152,11 @@ off, and offers two buttons.</p>
 </ul>
 <p>It also asks whether to save the route. Say yes and the same journey is one
 tap from the home screen next time. Your past rides are under History.</p>
-<p class="muted">To end a journey early, while it is still running, press and
+<p class="soft">To end a journey early, while it is still running, press and
 hold <code>End journey</code> on the ride screen. A hold and not a tap, so a
 knock in your pocket cannot end a ride you are asleep on.</p>
 
-<h2>Pocket Pulse, if you want it</h2>
+<h2 id="pocket-pulse-if-you-want-it">Pocket Pulse, if you want it</h2>
 <p>A separate and optional thing. It plays a short quiet sound every few
 minutes, so you know your phone is still with you without taking it out.</p>
 <ul>
@@ -213,18 +168,18 @@ minutes, so you know your phone is still with you without taking it out.</p>
   <li><code>Hear it now</code> in Settings plays it once so you know the sound.</li>
 </ul>
 
-<h2>Settings worth knowing</h2>
-<table>
-  <tr><th>Setting</th><th>What it does</th></tr>
-  <tr><td>Travel Mode readiness</td><td>A list of what the app needs in order to wake you with the phone locked. Check it once, and again if a ride ever goes wrong.</td></tr>
-  <tr><td>Name every station</td><td>On by default. Off announces only your stop and any train change.</td></tr>
-  <tr><td>Share anonymous usage</td><td>On by default. Never your location, and never where you travel. Turn it off freely. See the <a href="/privacy/">privacy policy</a>.</td></tr>
-  <tr><td>Send the last ride log</td><td>The most useful button on the page during this test. See below.</td></tr>
-</table>
+<h2 id="if-you-need-help-on-a-ride">If you need help on a ride</h2>
+<p>Press <code>SOS</code> at the top of the ride screen. It offers a call to 112,
+a call to the railway helpline on 139, or a text message to your people with your
+line and the stations you are between. Nothing is sent until you press call or
+send, and Travel Mode stays on. You can save up to five people in Settings,
+under Add emergency contacts.</p>
 
-<hr>
+<h2 id="settings-worth-knowing">Settings worth knowing</h2>
+<dl class="rows"><div><dt>Travel Mode readiness</dt><dd>A list of what the app needs in order to wake you with the phone locked. Check it once, and again if a ride ever goes wrong.</dd></div><div><dt>Practice ride</dt><dd>The stations, a locked phone and the alarm, at home. Do it again after you change phones or earphones.</dd></div><div><dt>Name every station</dt><dd>On by default. Off announces only your stop and any train change.</dd></div><div><dt>Share anonymous usage</dt><dd>On by default. Never your location, and never where you travel. Turn it off freely. See the <a href="/privacy/">privacy policy</a>.</dd></div><div><dt>Send the last ride log</dt><dd>The most useful button on the page during this test. See below.</dd></div></dl>
 
-<h2>If something goes wrong</h2>
+
+<h2 id="if-something-goes-wrong">If something goes wrong</h2>
 <p>It probably will at some point. That is what a test is for, and a failure I
 hear about is worth more to me than a ride that went fine.</p>
 
@@ -245,11 +200,12 @@ description can. Nothing is sent unless you press it.</p>
 even if you think it was your fault, and even if you got off fine anyway. A nap
 that worked is also worth a message.</p>
 
-<h2>Honest limits, today</h2>
+<h2 id="honest-limits-today">Honest limits, today</h2>
 <ul>
-  <li><strong>Central and Western lines only.</strong> Suburban stations. No
-      metro yet.</li>
-  <li><strong>English only</strong> for the spoken lines, for now.</li>
+  <li><strong>Suburban lines only.</strong> Central, Western, Harbour and
+      Trans-Harbour. No metro yet.</li>
+  <li><strong>The screens are in English.</strong> Only the voice can be Hindi
+      or Marathi, for now.</li>
   <li><strong>It uses battery.</strong> It watches GPS for your whole journey.
       Start a long ride with a decent charge. I am still measuring the real
       number, so I am not going to quote you one I cannot prove.</li>
@@ -261,10 +217,15 @@ that worked is also worth a message.</p>
       I want most.</li>
 </ul>
 
-<p class="muted">Questions, complaints and half formed thoughts all welcome, and
+<p class="soft">Questions, complaints and half formed thoughts all welcome, and
 nothing you send is too small.
-<a href="mailto:commuteguardian@gmail.com">commuteguardian@gmail.com</a>
-&middot; <a href="/">Home</a> &middot; <a href="/privacy/">Privacy policy</a></p>
-
+Write to <a href="mailto:commuteguardian@gmail.com">commuteguardian@gmail.com</a>.</p>
+</article></main>
+<footer class="wrap foot">
+  <span>Commute Guardian</span>
+  <a href="/guide/">How to use it</a>
+  <a href="/privacy/">Privacy policy</a>
+  <a href="mailto:commuteguardian@gmail.com">commuteguardian@gmail.com</a>
+</footer>
 </body>
 </html>

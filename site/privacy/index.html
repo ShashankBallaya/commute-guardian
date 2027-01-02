@@ -3,28 +3,32 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&display=swap">
-<title>Privacy Policy - Commute Guardian</title>
-<style>
-  :root { color-scheme: light dark; }
-  body {
-    max-width: 44rem; margin: 0 auto; padding: 2.5rem 1.25rem 5rem;
-    font: 16px/1.65 "Instrument Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  }
-  h1 { font-size: 1.75rem; margin-bottom: .25rem; }
-  h2 { font-size: 1.15rem; margin-top: 2.25rem; }
-  .date { opacity: .7; font-size: .9rem; margin-top: 0; }
-  .lede { font-size: 1.05rem; }
-  table { border-collapse: collapse; width: 100%; margin: 1rem 0; font-size: .95rem; }
-  th, td { text-align: left; padding: .5rem .6rem; border-bottom: 1px solid rgba(128,128,128,.35); vertical-align: top; }
-  code { font-size: .9em; }
-  ul { padding-left: 1.2rem; }
-</style>
+<title>Privacy policy, Commute Guardian</title>
+<meta name="description" content="What Commute Guardian does with your location and your data, in plain words.">
+<meta property="og:title" content="Privacy policy, Commute Guardian">
+<meta property="og:description" content="What Commute Guardian does with your location and your data, in plain words.">
+<meta property="og:image" content="https://commute-guardian.pages.dev/img/icon-512.png">
+<link rel="icon" href="/img/icon-48.png">
+<link rel="apple-touch-icon" href="/img/icon-180.png">
+<link rel="preload" href="/fonts/hanken-grotesk.woff2" as="font" type="font/woff2" crossorigin>
+<script>
+  // Before the first paint, so the page never flashes the other colour.
+  (() => {
+    let kept; try { kept = localStorage.getItem('theme'); } catch {}
+    const d = document.documentElement;
+    d.dataset.theme = kept || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+    d.classList.add('js');
+  })();
+</script>
+<link rel="stylesheet" href="/site.css">
+<script src="/site.js" defer></script>
 </head>
 <body>
-
+<header class="wrap top">
+  <a class="brand" href="/">Commute Guardian</a>
+  <nav aria-label="Pages"><a href="/guide/">How to use it</a><a href="/privacy/" aria-current=page>Privacy</a><button class="light" type="button" aria-label="Dark or light screen"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><g class="on-dark"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></g><path class="on-light" d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/></svg></button></nav>
+</header>
+<main class="wrap read"><article class="prose">
 <h1>Privacy Policy</h1>
 <p class="date">Commute Guardian for Android. Last updated 2 January 2027.</p>
 
@@ -77,11 +81,7 @@ route.</p>
 <h3>1. Anonymous usage counts</h3>
 <p>Sent to <a href="https://aptabase.com" rel="nofollow noopener">Aptabase</a>,
 an analytics service. There are exactly two events and this is all of them:</p>
-<table>
-  <tr><th>Event</th><th>What it carries</th></tr>
-  <tr><td>A ride started</td><td>Nothing at all. The count is the measurement.</td></tr>
-  <tr><td>A ride ended</td><td>How it ended, whether the wake alarm ran, and whether you answered it.</td></tr>
-</table>
+<dl class="rows"><div><dt>A ride started</dt><dd>Nothing at all. The count is the measurement.</dd></div><div><dt>A ride ended</dt><dd>How it ended, whether the wake alarm ran, and whether you answered it.</dd></div></dl>
 <p>Aptabase adds your operating system name and version, the app version, and
 your device language, along with a random session number that is created fresh
 each time the app runs and is not kept afterwards. No station name, no
@@ -105,14 +105,7 @@ that button and choose where to send it. The app never uploads it on its own.
 If you never press it, we never see it.</p>
 
 <h2>Permissions, and why each one exists</h2>
-<table>
-  <tr><th>Permission</th><th>Why</th></tr>
-  <tr><td>Location, including in the background</td><td>To cross station geofences and wake you at the right stop while your phone is pocketed and locked</td></tr>
-  <tr><td>Notifications</td><td>To show the ongoing ride and the wake alert</td></tr>
-  <tr><td>Ignore battery optimisation</td><td>So Android does not stop the app mid-ride and leave you asleep past your station</td></tr>
-  <tr><td>Vibration</td><td>The wake alarm and the pocket check</td></tr>
-  <tr><td>Internet</td><td>Only for the crash reports and usage counts above. Your ride does not need it.</td></tr>
-</table>
+<dl class="rows"><div><dt>Location, including in the background</dt><dd>To cross station geofences and wake you at the right stop while your phone is pocketed and locked</dd></div><div><dt>Notifications</dt><dd>To show the ongoing ride and the wake alert</dd></div><div><dt>Ignore battery optimisation</dt><dd>So Android does not stop the app mid-ride and leave you asleep past your station</dd></div><div><dt>Vibration</dt><dd>The wake alarm and the pocket check</dd></div><div><dt>Internet</dt><dd>Only for the crash reports and usage counts above. Your ride does not need it.</dd></div></dl>
 
 <h2>Children</h2>
 <p>Commute Guardian is not directed at children and we do not knowingly collect
@@ -131,6 +124,12 @@ anything from a child.</p>
 <h2>Changes</h2>
 <p>If this policy changes, the date at the top changes with it. Material
 changes will also be described in the app's release notes on Google Play.</p>
-
+</article></main>
+<footer class="wrap foot">
+  <span>Commute Guardian</span>
+  <a href="/guide/">How to use it</a>
+  <a href="/privacy/">Privacy policy</a>
+  <a href="mailto:commuteguardian@gmail.com">commuteguardian@gmail.com</a>
+</footer>
 </body>
 </html>

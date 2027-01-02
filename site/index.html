@@ -3,29 +3,99 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&display=swap">
-<title>Commute Guardian</title>
-<style>
-  :root { color-scheme: light dark; }
-  body {
-    max-width: 34rem; margin: 0 auto; padding: 5rem 1.25rem;
-    font: 16px/1.7 "Instrument Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  }
-  h1 { font-size: 1.6rem; margin-bottom: .25rem; }
-  p.lede { font-size: 1.15rem; margin-top: 0; }
-  .muted { opacity: .7; font-size: .95rem; }
-</style>
+<title>Commute Guardian: Train Alarm</title>
+<meta name="description" content="Names every station on your Mumbai local in your earphones and wakes you before your stop. Works with no internet.">
+<meta property="og:title" content="Commute Guardian: Train Alarm">
+<meta property="og:description" content="Names every station on your Mumbai local in your earphones and wakes you before your stop. Works with no internet.">
+<meta property="og:image" content="https://commute-guardian.pages.dev/img/icon-512.png">
+<link rel="icon" href="/img/icon-48.png">
+<link rel="apple-touch-icon" href="/img/icon-180.png">
+<link rel="preload" href="/fonts/hanken-grotesk.woff2" as="font" type="font/woff2" crossorigin>
+<script>
+  // Before the first paint, so the page never flashes the other colour.
+  (() => {
+    let kept; try { kept = localStorage.getItem('theme'); } catch {}
+    const d = document.documentElement;
+    d.dataset.theme = kept || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+    d.classList.add('js');
+  })();
+</script>
+<link rel="stylesheet" href="/site.css">
+<script src="/site.js" defer></script>
 </head>
 <body>
-  <h1>Commute Guardian</h1>
-  <p class="lede">Every station in your ear. An alarm before yours.</p>
-  <p>An Android app for suburban rail commuters. It announces each station
-     through your earphones and wakes you before your stop. It works with no
-     network connection, and your location leaves your phone only if you send it.</p>
-  <p class="muted">In closed testing. <a href="/guide/">How to use it</a>
-     &middot; <a href="/privacy/">Privacy policy</a>
-     &middot; <a href="mailto:commuteguardian@gmail.com">commuteguardian@gmail.com</a></p>
+<header class="wrap top">
+  <a class="brand" href="/">Commute Guardian</a>
+  <nav aria-label="Pages"><a href="/guide/">How to use it</a><a href="/privacy/">Privacy</a><button class="light" type="button" aria-label="Dark or light screen"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><g class="on-dark"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></g><path class="on-light" d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/></svg></button></nav>
+</header>
+<main>
+<section class="wrap hero">
+  <h1>Every station in your ear. An alarm before yours.</h1>
+  <p class="lede">For Mumbai local trains. Say where you are going, put your phone away, and rest. Commute Guardian names each station as you reach it and wakes you before your stop, with no internet.</p>
+  <div class="acts">
+    <a class="btn solid" href="mailto:commuteguardian@gmail.com?subject=I%20want%20to%20test%20Commute%20Guardian">Ask to join the test</a>
+    <a class="btn" href="/guide/">How to use it</a>
+  </div>
+  <p class="soft">For Android, in closed testing.</p>
+</section>
+<div class="wrap">
+  <div class="bend" aria-hidden="true">
+    <svg><g class="others"><path stroke="var(--western)" d="M5000 42H172A126 126 0 0 0 46 168V240"/><path stroke="var(--harbour)" d="M5000 64H172A104 104 0 0 0 68 168V240"/><path stroke="var(--trans)" d="M5000 86H172A82 82 0 0 0 90 168V240"/></g><path stroke="var(--central)" d="M5000 20H172A148 148 0 0 0 24 168V240"/></svg>
+  </div>
+  <ol class="ride">
+    <li class="rail" aria-hidden="true"><b></b></li><li class="you" aria-hidden="true"></li>
+    <li class="stop"><span class="node" aria-hidden="true"></span>
+      <div><h2>At <b>Kalyan</b>, say where you are going.</h2>
+      <p>The app finds your station, your line and your direction. Press start, lock the phone and put it in your pocket or bag.</p></div>
+      <div class="phone"><img class="on-dark" src="/img/start-dark.webp" width="600" height="1221" loading="lazy" alt="The home screen. It shows that you are near Kalyan, your recent stations, and a New journey button."><img class="on-light" src="/img/start-light.webp" width="600" height="1221" loading="lazy" alt="The home screen. It shows that you are near Kalyan, your recent stations, and a New journey button."></div></li>
+    <li class="stop"><span class="node" aria-hidden="true"></span>
+      <div><h2>Before <b>Dombivli</b>, it says Dombivli.</h2>
+      <p>Each station, out loud in your earphones, with the phone locked. With no earphones it uses the phone speaker.</p>
+      <p class="say">“Now approaching Dombivli.”</p><button class="btn" type="button" data-voice="dombivli__approach"><span class="bars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span><span>Hear it</span></button></div>
+      <div class="phone"><img class="on-dark" src="/img/ride-dark.webp" width="600" height="1221" loading="lazy" alt="The ride screen, from Kalyan to Mulund. It lists the next stations with their times, and a bell marks Thane, where the alarm starts."><img class="on-light" src="/img/ride-light.webp" width="600" height="1221" loading="lazy" alt="The ride screen, from Kalyan to Mulund. It lists the next stations with their times, and a bell marks Thane, where the alarm starts."></div></li>
+    <li class="stop"><span class="node bell" aria-hidden="true"><svg class="icon" viewBox="0 0 24 24"><path d="M6 9a6 6 0 0 1 12 0c0 6 2.5 7.5 2.5 7.5h-17S6 15 6 9M10 20.5a2.2 2.2 0 0 0 4 0"/></svg></span>
+      <div><h2>At <b>Thane</b>, it wakes you.</h2>
+      <p>One station before yours, it speaks first. If you do not answer, an alarm starts and gets louder until you do. Press one big button, or play or pause on your earphones.</p>
+      <p class="say">“Your stop, Mulund, is next. Tap your earphones, or press the I am awake button, to show you are awake.”</p><button class="btn" type="button" data-voice="mulund__wake_checkin"><span class="bars" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span><span>Hear it</span></button></div>
+      <div class="phone"><img class="on-dark" src="/img/wake-dark.webp" width="600" height="1221" loading="lazy" alt="The alarm screen. It says: Wake up, Mulund is next. One big button says: I am awake."><img class="on-light" src="/img/wake-light.webp" width="600" height="1221" loading="lazy" alt="The alarm screen. It says: Wake up, Mulund is next. One big button says: I am awake."></div></li>
+    <li class="stop"><span class="node end" aria-hidden="true"></span>
+      <div><h2><b>Mulund</b>. You are there, and awake.</h2>
+      <p>Save the route, and the same ride is one tap tomorrow.</p></div>
+      <div class="phone"><img class="on-dark" src="/img/arrive-dark.webp" width="600" height="1221" loading="lazy" alt="The arrival screen at Mulund. It shows a ride of 28 minutes and offers to save the route."><img class="on-light" src="/img/arrive-light.webp" width="600" height="1221" loading="lazy" alt="The arrival screen at Mulund. It shows a ride of 28 minutes and offers to save the route."></div></li>
+  </ol>
+</div>
+<section class="wrap more">
+  <h2>More for the ride</h2>
+  <div class="also">
+    <dl>
+      <div><dt>SOS</dt><dd>Opens a call to 112 or 139, or a message to your people with the stations you are between. Nothing is sent until you press call or send.</dd></div>
+      <div><dt>Map</dt><dd>See where your train is on a real map. It works without internet too.</dd></div>
+      <div><dt>Pocket Pulse</dt><dd>A quiet sound every few minutes, so you know your phone is still with you.</dd></div>
+      <div><dt>Practice ride</dt><dd>Hear the stations and the alarm at home, with your phone locked, before you trust it on a train.</dd></div>
+      <div><dt>Hindi and Marathi</dt><dd>Announcements in Hindi or Marathi, if your phone has the voice.</dd></div>
+    </dl>
+    <div class="phone"><img class="on-dark" src="/img/map-dark.webp" width="600" height="1221" loading="lazy" alt="The map, close to the train. An arrow shows the direction of travel between two stations."><img class="on-light" src="/img/map-light.webp" width="600" height="1221" loading="lazy" alt="The map, close to the train. An arrow shows the direction of travel between two stations."></div>
+  </div>
+</section>
+<section class="wrap net">
+  <h2>The lines it knows</h2>
+  <ul>
+    <li><strong>Central</strong><i></i><span><span>CSMT</span><span>Kasara and Karjat</span></span></li>
+    <li><strong>Western</strong><i></i><span><span>Churchgate</span><span>Dahanu Road</span></span></li>
+    <li><strong>Harbour</strong><i></i><span><span>CSMT</span><span>Panvel, Goregaon and Uran</span></span></li>
+    <li><strong>Trans-Harbour</strong><i></i><span><span>Thane</span><span>Vashi and Panvel</span></span></li>
+  </ul>
+</section>
+<section class="wrap own">
+  <h2>Your location leaves your phone only if you send it.</h2>
+  <p>There is no account and no server of ours. The app counts rides anonymously and sends crash reports, never where you travel. <a href="/privacy/">Read the privacy policy</a>.</p>
+</section>
+</main>
+<footer class="wrap foot">
+  <span>Commute Guardian</span>
+  <a href="/guide/">How to use it</a>
+  <a href="/privacy/">Privacy policy</a>
+  <a href="mailto:commuteguardian@gmail.com">commuteguardian@gmail.com</a>
+</footer>
 </body>
 </html>
