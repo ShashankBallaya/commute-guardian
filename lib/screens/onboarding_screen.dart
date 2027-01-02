@@ -138,8 +138,10 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
         'Commute Guardian uses your location in the background, with '
         'the screen off and the app closed, to announce each station and '
         'wake you before your stop.\n\n'
-        'Your location never leaves your phone. There is no account and '
-        'no server.',
+        'Your location leaves your phone only if you send it. There is no '
+        'account and no server of ours.\n\n'
+        'We count rides anonymously and get crash reports, so we can fix '
+        'problems. You can turn off the ride counts in Settings.',
     action: 'Continue',
     onAction: () => _ask(_permissions.requestWhileInUse),
     quiet: 'Not now',

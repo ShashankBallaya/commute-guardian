@@ -783,8 +783,12 @@ class JourneyPlanner {
 
   /// The end of the line a train from [fromId] to [toId] runs towards, or null
   /// when no one line has both. This is the name on the train.
-  Station? towards(String fromId, String toId) {
-    for (final line in linesById.values) {
+  ///
+  /// [lineId] is the line being ridden, and it goes first. Two stations do not
+  /// name a train where lines share track: CSMT to Masjid is a Kalyan train
+  /// and a Panvel one, and a Harbour rider's call for help said Kalyan.
+  Station? towards(String fromId, String toId, {String? lineId}) {
+    for (final line in [?linesById[lineId], ...linesById.values]) {
       final ids = line.stationIds;
       final from = ids.indexOf(fromId);
       final to = ids.indexOf(toId);

@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:commute_guardian/models/journey.dart';
 import 'package:commute_guardian/models/station.dart';
@@ -88,6 +89,28 @@ void main() {
 
     test('a fix far from this line is not forced onto it', () {
       expect(track.locate(track.stations[1] + const Offset(6, 6), 1), isNull);
+    });
+
+    test('the train points along the track, the way the ride goes', () {
+      final leg = track.legs[2];
+      final out = track.headingAt(track.locate(leg[leg.length ~/ 2], 2)!)!;
+      final whole = (leg.last - leg.first).direction;
+      expect(math.cos(out - whole), greaterThan(0.7));
+      final back = RideTrack(
+        map,
+        stations.planner.plan(originId: 'kalyan', destinationId: 'thane').chain,
+      );
+      final at = back.stations.length - 4;
+      final home = back.headingAt(back.locate(leg[leg.length ~/ 2], at)!)!;
+      expect(math.cos(out - home), lessThan(-0.99), reason: 'the other way');
+    });
+
+    test('and at both ends of every leg there is still a direction', () {
+      for (final (i, leg) in track.legs.indexed) {
+        for (final p in [leg.first, leg.last]) {
+          expect(track.headingAt(track.locate(p, i)!), isNotNull);
+        }
+      }
     });
 
     test('and never onto a part of the ride that is far ahead', () {
@@ -291,6 +314,56 @@ void main() {
       }
       expect(find.text('Near you'), findsOneWidget);
       expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('THE COMPASS', () {
+    final compass = find.byKey(const Key('map_compass'));
+    String says(WidgetTester tester) => tester
+        .widgetList<Semantics>(
+          find.ancestor(of: compass, matching: find.byType(Semantics)),
+        )
+        .map((s) => s.properties.label)
+        .whereType<String>()
+        .firstWhere((s) => s.startsWith('Compass'));
+
+    testWidgets('north up, then the way the train goes, then north again', (
+      tester,
+    ) async {
+      await open(tester, seen: between, still: false);
+      expect(tester.getSize(compass).shortestSide, greaterThanOrEqualTo(48));
+      Future<void> settle() async {
+        for (var i = 0; i < 14; i++) {
+          await tester.pump(const Duration(milliseconds: 50));
+        }
+      }
+
+      expect(says(tester), contains('north up'));
+      await tester.tap(compass);
+      await settle();
+      expect(find.text('Near you'), findsOneWidget, reason: 'still all of it');
+      expect(says(tester), contains('the way the train goes'));
+      await tester.tap(compass);
+      await settle();
+      expect(find.text('Whole ride'), findsOneWidget, reason: 'close now');
+      expect(says(tester), contains('north up'));
+      await tester.tap(compass);
+      await settle();
+      expect(find.text('Whole ride'), findsOneWidget, reason: 'stays close');
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('with no place on the line it goes back to the ride', (
+      tester,
+    ) async {
+      await open(tester);
+      await tester.tap(compass);
+      await tester.pumpAndSettle();
+      expect(says(tester), contains('back to your ride'));
+      await tester.tap(compass);
+      await tester.pumpAndSettle();
+      expect(find.text('Near you'), findsOneWidget);
+      expect(says(tester), contains('north up'));
     });
   });
 

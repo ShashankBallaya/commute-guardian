@@ -90,7 +90,16 @@ void main() {
     // affirmative action.
     expect(find.textContaining('in the background'), findsOneWidget);
     expect(find.textContaining('announce each station'), findsOneWidget);
-    expect(find.textContaining('never leaves your phone'), findsOneWidget);
+    expect(
+      find.textContaining('leaves your phone only if you send it'),
+      findsOneWidget,
+    );
+    // And what IS sent, before anything is asked for.
+    expect(find.textContaining('count rides anonymously'), findsOneWidget);
+    expect(
+      find.textContaining('turn off the ride counts in Settings'),
+      findsOneWidget,
+    );
     expect(find.text('Continue'), findsOneWidget);
     // Still nothing asked: the disclosure is shown FIRST, then the prompt.
     expect(permissions.asked, isEmpty);

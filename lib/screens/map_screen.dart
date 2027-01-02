@@ -15,7 +15,6 @@ import '../state/ride_providers.dart';
 import '../state/ride_speed.dart';
 import '../theme/palette.dart';
 import '../theme/type_scale.dart';
-import '../widgets/app_icon.dart';
 import '../widgets/coach_display.dart';
 import '../widgets/live_speed.dart';
 import '../widgets/ride_map.dart';
@@ -184,6 +183,7 @@ class _MapScreenState extends ConsumerState<MapScreen> {
                               ? null
                               : map.place(seen.lat, seen.lng),
                           unsure: unsure,
+                          wrongWay: _ride?.wrongWay != null,
                           kmLeftWords: TripBar.kmWords(kmLeft),
                           stops: [
                             for (final (i, stop) in stops.indexed)
@@ -237,36 +237,10 @@ class _MapScreenState extends ConsumerState<MapScreen> {
               child: inset(
                 MediaQuery.withClampedTextScaling(
                   maxScaleFactor: 1.3,
-                  child: Row(
-                    children: [
-                      Expanded(
-                        // A condition of using the map, so it is never cut.
-                        child: Text(
-                          '© OpenStreetMap contributors',
-                          style: soft,
-                        ),
-                      ),
-                      if (track != null)
-                        Semantics(
-                          label: 'North',
-                          excludeSemantics: true,
-                          child: Row(
-                            children: [
-                              Text('N', style: soft),
-                              const SizedBox(width: 6),
-                              Transform.rotate(
-                                // The arrow is drawn to the right.
-                                angle: northTurn(track) - math.pi / 2,
-                                child: AppIcon(
-                                  AppGlyph.arrow,
-                                  size: 20,
-                                  color: palette.textSoft,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                    ],
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    // A condition of using the map, so it is never cut.
+                    child: Text('© OpenStreetMap contributors', style: soft),
                   ),
                 ),
               ),

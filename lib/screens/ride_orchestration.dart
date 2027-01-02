@@ -1758,12 +1758,23 @@ mixin RideOrchestration<T extends ConsumerStatefulWidget> on ConsumerState<T> {
           final missed = pinId != null && _missedStop(running)
               ? MissedStop(
                   stopName: stationName(journey.destinationStationId),
-                  towardsName: ref
+                  towardsName: switch (ref
                       .watch(stationRepositoryProvider)
-                      .valueOrNull
-                      ?.planner
-                      .towards(pinId, journey.destinationStationId)
-                      ?.name,
+                      .valueOrNull) {
+                    null => null,
+                    final repo =>
+                      repo.planner
+                          .towards(
+                            pinId,
+                            journey.destinationStationId,
+                            lineId: _lineInto(
+                              journey,
+                              journey.destinationStationId,
+                              repo.linesById,
+                            ),
+                          )
+                          ?.name,
+                  },
                   passedAt: times.passedIndex == journey.chain.length - 1
                       ? times.passedAt
                       : null,

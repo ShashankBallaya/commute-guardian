@@ -235,6 +235,14 @@ void main() {
     expect(repo.planner.towards('nahur', 'mulund')?.name, 'Kalyan');
     expect(repo.planner.towards('shahad', 'kalyan')?.name, 'Kalyan');
     expect(repo.planner.towards('nahur', 'bandra'), isNull);
+    // Shared track: the line being ridden names the train.
+    String? on(String line, String from, String to) =>
+        repo.planner.towards(from, to, lineId: line)?.name;
+    expect(on('harbour_csmt_panvel', 'csmt', 'masjid'), 'Panvel');
+    expect(on('central_csmt_kalyan', 'csmt', 'masjid'), 'Kalyan');
+    expect(on('harbour_csmt_goregaon', 'bandra', 'andheri'), 'Goregaon');
+    expect(on('harbour_csmt_goregaon', 'andheri', 'bandra'), 'CSMT');
+    expect(on('trans_harbour_thane_vashi', 'thane', 'airoli'), 'Vashi');
   });
 }
 

@@ -119,6 +119,30 @@ class RideTrack {
   /// hundred metres out, and a dot beside the track looks like a fault.
   static const offLineKm = 0.5;
 
+  /// Which way the train points at a [place], clockwise from the east.
+  ///
+  /// FROM THE TRACK AND NOT FROM THE PHONE: a GPS bearing is noise below
+  /// walking pace, and a train stands at every station. Over 300 m of track,
+  /// so the points do not make it shake, and never past the next station,
+  /// where the rider may change to a train that leaves the other way.
+  double? headingAt(({int leg, Offset point, List<Offset> done}) place) {
+    Offset along(Iterable<Offset> way) {
+      var at = way.first, left = 0.15;
+      for (final next in way.skip(1)) {
+        final step = (next - at).distance;
+        if (step >= left) return Offset.lerp(at, next, left / step)!;
+        left -= step;
+        at = next;
+      }
+      return at;
+    }
+
+    final ahead = legs[place.leg].skip(place.done.length - 1);
+    final way =
+        along([place.point, ...ahead]) - along(place.done.reversed.toList());
+    return way.distance < 0.01 ? null : way.direction;
+  }
+
   /// The place on the line nearest to [fix]: which leg, the point, and the leg
   /// as far as that point. Null when the phone is not on this line.
   ///

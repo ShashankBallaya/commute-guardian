@@ -60,15 +60,18 @@ class _HelpScreenState extends ConsumerState<HelpScreen> {
     final chain = widget.journey.chain;
     final stops = routeStops(widget.journey, repo?.linesById ?? const {});
     final here = math.max(0, reached);
+    final lineId = stops.elementAtOrNull(here)?.lineId;
     final wrongWay = _ride?.wrongWay?.stationId;
     return HelpPlace.of(
       journey: widget.journey,
       reachedIndex: reached,
       atStation: _ride?.atStation ?? false,
-      line: repo?.linesById[stops.elementAtOrNull(here)?.lineId],
+      line: repo?.linesById[lineId],
       towards: here >= chain.length - 1
           ? null
-          : repo?.planner.towards(chain[here].id, chain[here + 1].id)?.name,
+          : repo?.planner
+                .towards(chain[here].id, chain[here + 1].id, lineId: lineId)
+                ?.name,
       passedAt: _passedAt,
       wrongWayNear: wrongWay == null
           ? null

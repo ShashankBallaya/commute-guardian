@@ -183,8 +183,8 @@ class SettingsScreen extends StatelessWidget {
                   if (onHelpContacts case final edit?) _help(edit),
                   _pulse(),
                   _announcements(),
-                  _privacy(),
                   if (onSendRideLog != null) _rideLog(),
+                  _privacy(),
                   const SizedBox(height: 28),
                   Text(
                     'Station data © OpenStreetMap contributors',

@@ -88,7 +88,7 @@ the takedown risk.**
 | App info and performance > Crash logs | **Collected, not shared.** Purpose: Analytics / App functionality. Not linked to identity. | Sentry |
 | App info and performance > Diagnostics | **Collected, not shared** | OS version, app version, locale from the Aptabase system props |
 | Device or other IDs | **Not collected** | `sessionId` is random per run and does not persist. No advertising ID, no device model. |
-| Personal info, financial, health, contacts, photos, files, messages, calendar | **Not collected** | The app has no account, no login and no server of ours |
+| Personal info, financial, health, contacts, photos, files, messages, calendar | **Not collected** | The app has no account, no login and no server of ours. Emergency contacts (4020) are typed in by the rider and stay on the phone; the SOS message is sent by the rider from their own messaging app |
 | Encrypted in transit | **Yes** | Both endpoints are HTTPS |
 | Users can request deletion | Answer honestly. There is no account to delete, and the opt-out stops future collection. | |
 

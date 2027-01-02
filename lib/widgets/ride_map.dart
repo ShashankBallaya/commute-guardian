@@ -37,11 +37,12 @@ class MapStop {
   final bool isMajor;
 }
 
-/// The ride on a real map, turned so that the train always runs DOWN the
-/// screen, the same way as the line on the ride screen.
+/// The ride on a real map, turned so that the train runs DOWN the screen, the
+/// same way as the line on the ride screen.
 ///
 /// It opens on the whole ride. Two fingers, a double press or the button bring
-/// it close to the rider.
+/// it close to the rider. The compass turns it north up, and after that the way
+/// the train goes.
 class RideMap extends StatefulWidget {
   const RideMap({
     super.key,
@@ -52,6 +53,7 @@ class RideMap extends StatefulWidget {
     required this.fix,
     required this.unsure,
     required this.kmLeftWords,
+    this.wrongWay = false,
   });
 
   final RailMap map;
@@ -65,6 +67,10 @@ class RideMap extends StatefulWidget {
   /// [fix] is old, rough or missing, so the rider is only about there.
   final bool unsure;
 
+  /// The train goes against the ride, so the track does not say where it
+  /// points.
+  final bool wrongWay;
+
   /// "14 km", for the button that points at the rider's stop.
   final String kmLeftWords;
 
@@ -72,33 +78,55 @@ class RideMap extends StatefulWidget {
   State<RideMap> createState() => _RideMapState();
 }
 
-/// What is looked at: the middle of the screen, on the turned grid, and how
-/// many pixels a kilometre takes.
+/// What is up on the map.
+enum _Facing { ride, north, train }
+
+Offset _rotated(Offset p, double turn) {
+  final c = math.cos(turn), s = math.sin(turn);
+  return Offset(p.dx * c - p.dy * s, p.dx * s + p.dy * c);
+}
+
+/// The short way round from one angle to another.
+double _between(double from, double to) {
+  final by = (to - from) % (2 * math.pi);
+  return by > math.pi ? by - 2 * math.pi : by;
+}
+
+/// What is looked at: the place in the middle of the screen, how many pixels a
+/// kilometre takes, and how far the map is turned.
 @immutable
 class _View {
-  const _View(this.centre, this.scale);
+  const _View(this.centre, this.scale, this.turn);
 
   final Offset centre;
   final double scale;
+  final double turn;
 
   Offset toScreen(Offset p, Size size) =>
-      (p - centre) * scale + size.center(Offset.zero);
+      _rotated(p - centre, turn) * scale + size.center(Offset.zero);
 
   Offset toMap(Offset p, Size size) =>
-      (p - size.center(Offset.zero)) / scale + centre;
+      fromScreen(p - size.center(Offset.zero)) + centre;
+
+  /// A distance on the screen, in kilometres on the map.
+  Offset fromScreen(Offset by) => _rotated(by / scale, -turn);
 
   /// The scale by its ratio and not by its size, or a zoom races at one end.
   static _View between(_View a, _View b, double t) => _View(
     Offset.lerp(a.centre, b.centre, t)!,
     a.scale * math.pow(b.scale / a.scale, t),
+    a.turn + _between(a.turn, b.turn) * t,
   );
 
   @override
   bool operator ==(Object other) =>
-      other is _View && other.centre == centre && other.scale == scale;
+      other is _View &&
+      other.centre == centre &&
+      other.scale == scale &&
+      other.turn == turn;
 
   @override
-  int get hashCode => Object.hash(centre, scale);
+  int get hashCode => Object.hash(centre, scale, turn);
 }
 
 class _RideMapState extends State<RideMap> with TickerProviderStateMixin {
@@ -126,6 +154,13 @@ class _RideMapState extends State<RideMap> with TickerProviderStateMixin {
   final Map<int, int> _sides = {};
 
   Curve _curve = Motion.travel;
+
+  /// Not for a bend in the track, which the names can ride along with.
+  bool get _bigMove =>
+      _curve == Motion.travel &&
+      (_from!.scale != _to!.scale ||
+          _from!.centre != _to!.centre && _from!.turn == _to!.turn ||
+          _between(_from!.turn, _to!.turn).abs() > 0.8);
   _View? _from, _to;
 
   /// Null shows the whole ride, whatever the size of the screen.
@@ -145,8 +180,13 @@ class _RideMapState extends State<RideMap> with TickerProviderStateMixin {
   double _grabbedScale = 1;
   Offset _pressedAt = Offset.zero;
 
-  double _turn = 0;
-  Rect _ride = Rect.zero;
+  _Facing _facing = _Facing.ride;
+
+  /// That makes the ride run down the screen.
+  double _rideTurn = 0;
+
+  /// Of the whole ride, which is never shown the way the train points.
+  double get _baseTurn => _facing == _Facing.north ? 0 : _rideTurn;
 
   @override
   void initState() {
@@ -190,6 +230,18 @@ class _RideMapState extends State<RideMap> with TickerProviderStateMixin {
     // After a long silence the train is somewhere else. It did not fly there.
     // And a pixel or two needs no journey: that kept the phone drawing for
     // half of every second.
+    if (_facing == _Facing.train && _following && !_move.isAnimating) {
+      // Only for a real bend. Each turn draws the whole ground again.
+      final turn = _trainTurn, view = _view;
+      if (turn != null &&
+          view != null &&
+          _between(view.turn, turn).abs() > 0.2) {
+        _glide.stop();
+        _shown = you;
+        _go(_View(you, view.scale, turn), whole: _whole(_size), rebuild: false);
+        return;
+      }
+    }
     if (MediaQuery.disableAnimationsOf(context) ||
         far > 1.5 ||
         far * (_view ?? _whole(_size)).scale < 3) {
@@ -216,7 +268,12 @@ class _RideMapState extends State<RideMap> with TickerProviderStateMixin {
   void _goAlong(double t, {bool rebuild = true}) {
     _shown = Offset.lerp(_glideFrom, _you, t)!;
     if (_following && !_move.isAnimating) {
-      _view = _View(_shown, _view?.scale ?? _closeScale(_whole(_size)));
+      final view = _view ?? _whole(_size);
+      _view = _View(
+        _shown,
+        _view == null ? _closeScale(view) : view.scale,
+        view.turn,
+      );
     }
     if (rebuild) setState(() {});
   }
@@ -227,12 +284,17 @@ class _RideMapState extends State<RideMap> with TickerProviderStateMixin {
     _wide = _near = null;
   }
 
-  _Still _take(_View view, double room) {
-    final size = _size * room;
-    final dots = MediaQuery.devicePixelRatioOf(context);
+  _Still _take(_View view, Size size) {
+    // A picture wider than this is refused by the oldest phones.
+    final dots = math.min(
+      MediaQuery.devicePixelRatioOf(context),
+      3600 / size.longestSide,
+    );
     final recorder = ui.PictureRecorder();
     final canvas = Canvas(recorder)..scale(dots);
-    _paintGround(canvas, size, widget.map, view, _turn, context.palette);
+    // The land too, or the wide picture shows through the near one.
+    canvas.drawColor(context.palette.ground, BlendMode.src);
+    _paintGround(canvas, size, widget.map, view, context.palette);
     final picture = recorder.endRecording();
     final image = picture.toImageSync(
       (size.width * dots).ceil(),
@@ -243,36 +305,54 @@ class _RideMapState extends State<RideMap> with TickerProviderStateMixin {
   }
 
   /// Ready for a change of size that has [close] as its nearest view.
-  void _takeStills(_View close, _View whole) {
+  ///
+  /// A [turning] map shows its corners, so its pictures are square.
+  void _takeStills(_View close, _View whole, {bool turning = false}) {
     if (_size.isEmpty) return;
+    final across = _size.bottomRight(Offset.zero).distance;
+    // The ground just outside the whole ride comes in from the sides.
+    final wideSize = Size.square(across * 1.3);
     final wide = _wide;
-    if (wide == null || wide.view != whole || wide.size != _size * 1.6) {
+    // One picture does for every way up.
+    if (wide == null ||
+        wide.size != wideSize ||
+        (wide.view.centre - whole.centre).distance * whole.scale > 60 ||
+        (wide.view.scale / whole.scale - 1).abs() > 0.5) {
       _forget();
-      // The ground just outside the whole ride comes in from the sides.
-      _wide = _take(whole, 1.6);
+      _wide = _take(whole, wideSize);
     }
-    if (_near?.view == close) return;
+    final nearSize = turning ? Size.square(across) : _size;
+    if (_near?.view == close && _near?.size == nearSize) return;
     _near?.image.dispose();
-    _near = _isWhole(close, whole) ? null : _take(close, 1);
+    _near = _isWhole(close, whole) ? null : _take(close, nearSize);
   }
 
   void _lay() {
     final stations = widget.track.stations;
     final way = stations.last - stations.first;
-    _turn = way == Offset.zero ? 0 : math.pi / 2 - way.direction;
-    final all = [
-      for (final leg in widget.track.legs)
-        for (final p in leg) _turned(p),
-    ];
-    _ride = Rect.fromPoints(all.first, all.first);
-    for (final p in all) {
-      _ride = _ride.expandToInclude(Rect.fromPoints(p, p));
-    }
+    _rideTurn = way == Offset.zero ? 0 : math.pi / 2 - way.direction;
+    _boundsAt = null;
   }
 
-  Offset _turned(Offset p) {
-    final c = math.cos(_turn), s = math.sin(_turn);
-    return Offset(p.dx * c - p.dy * s, p.dx * s + p.dy * c);
+  double? _boundsAt;
+  Rect _bounds = Rect.zero;
+
+  /// Round the ride, on a grid turned by [turn].
+  Rect _rideAt(double turn) {
+    if (_boundsAt == turn) return _bounds;
+    _boundsAt = turn;
+    var (left, top) = (double.infinity, double.infinity);
+    var (right, bottom) = (-double.infinity, -double.infinity);
+    for (final leg in widget.track.legs) {
+      for (final point in leg) {
+        final p = _rotated(point, turn);
+        left = math.min(left, p.dx);
+        right = math.max(right, p.dx);
+        top = math.min(top, p.dy);
+        bottom = math.max(bottom, p.dy);
+      }
+    }
+    return _bounds = Rect.fromLTRB(left, top, right, bottom);
   }
 
   Size _size = Size.zero;
@@ -280,14 +360,20 @@ class _RideMapState extends State<RideMap> with TickerProviderStateMixin {
 
   /// Room round the ride for the names at its two ends and beside it.
   _View _whole(Size size) {
+    final turn = _baseTurn;
+    final ride = _rideAt(turn);
     final scale = math.min(
-      math.max(size.height - 104 * _text, 40) / math.max(_ride.height, 0.01),
-      math.max(size.width - 150, 40) / math.max(_ride.width, 0.01),
+      math.max(size.height - 104 * _text, 40) / math.max(ride.height, 0.01),
+      math.max(size.width - 150, 40) / math.max(ride.width, 0.01),
     );
     // One station is a kilometre or two. Filling the screen with it would show
     // nothing else.
     final shown = math.min(scale, 110.0);
-    return _View(_ride.center + Offset(14 / shown, -6 * _text / shown), shown);
+    return _View(
+      _rotated(ride.center + Offset(14 / shown, -6 * _text / shown), -turn),
+      shown,
+      turn,
+    );
   }
 
   double _closeScale(_View whole) => math.max(whole.scale * 2.1, 50);
@@ -299,29 +385,53 @@ class _RideMapState extends State<RideMap> with TickerProviderStateMixin {
     return fix == null ? null : widget.track.locate(fix, widget.reachedIndex);
   }
 
-  /// Turned. The last station reached stands in for a phone with no fix.
-  Offset get _you => _turned(
-    _place?.point ??
-        widget.fix ??
-        widget.track.stations[widget.reachedIndex.clamp(
-          0,
-          widget.track.stations.length - 1,
-        )],
-  );
+  /// The last station reached stands in for a phone with no fix.
+  Offset get _you =>
+      _place?.point ??
+      widget.fix ??
+      widget.track.stations[widget.reachedIndex.clamp(
+        0,
+        widget.track.stations.length - 1,
+      )];
+
+  /// Which way the train points on the map, or null when nobody can say.
+  double? get _heading {
+    final place = _place;
+    return place == null || widget.wrongWay
+        ? null
+        : widget.track.headingAt(place);
+  }
+
+  /// That puts the way the train goes at the top.
+  double? get _trainTurn => switch (_heading) {
+    final heading? => -math.pi / 2 - heading,
+    null => null,
+  };
 
   bool _isWhole(_View view, _View whole) => view.scale <= whole.scale * 1.04;
 
-  void _go(_View to, {required _View whole, Curve curve = Motion.travel}) {
+  void _go(
+    _View to, {
+    required _View whole,
+    Curve curve = Motion.travel,
+    bool rebuild = true,
+  }) {
     _curve = curve;
     _from = _view ?? whole;
     _to = to;
     if (MediaQuery.disableAnimationsOf(context)) {
-      setState(() => _view = to);
+      _view = to;
+      if (rebuild) setState(() {});
       return;
     }
     final from = _from!;
-    if (from.scale != to.scale) {
-      _takeStills(from.scale > to.scale ? from : to, whole);
+    final turning = from.turn != to.turn;
+    if (from.scale != to.scale || turning) {
+      _takeStills(
+        from.scale > to.scale * 1.04 ? from : to,
+        whole,
+        turning: turning,
+      );
     }
     _move.forward(from: 0).whenComplete(() {
       // Back to "the whole ride", which still fits if the screen turns.
@@ -331,16 +441,48 @@ class _RideMapState extends State<RideMap> with TickerProviderStateMixin {
 
   void _goWhole(_View whole, {Curve curve = Motion.travel}) {
     _following = false;
+    if (_facing == _Facing.train) _facing = _Facing.ride;
     _go(whole, whole: whole, curve: curve);
   }
 
-  _View _kept(Offset centre, double scale) => _View(
-    Offset(
-      centre.dx.clamp(_ride.left - 2, _ride.right + 2),
-      centre.dy.clamp(_ride.top - 2, _ride.bottom + 2),
-    ),
-    scale,
-  );
+  /// North up, and from there the way the train goes, close to the rider. With
+  /// no direction to show it goes back to the ride.
+  void _pressCompass() {
+    final was = _view ?? _whole(_size);
+    final wasWhole = _isWhole(was, _whole(_size));
+    final trainTurn = _trainTurn;
+    _facing = _facing != _Facing.north
+        ? _Facing.north
+        : trainTurn == null
+        ? _Facing.ride
+        : _Facing.train;
+    final whole = _whole(_size);
+    if (_facing == _Facing.train) {
+      _following = true;
+      final scale = wasWhole ? _closeScale(whole) : was.scale;
+      _go(_View(_you, scale, trainTurn!), whole: whole);
+    } else if (wasWhole) {
+      _go(whole, whole: whole);
+    } else {
+      _go(_View(was.centre, was.scale, whole.turn), whole: whole);
+    }
+  }
+
+  _View _kept(Offset centre, double scale, double turn) {
+    final ride = _rideAt(_baseTurn).inflate(2);
+    final at = _rotated(centre, _baseTurn);
+    return _View(
+      _rotated(
+        Offset(
+          at.dx.clamp(ride.left, ride.right),
+          at.dy.clamp(ride.top, ride.bottom),
+        ),
+        -_baseTurn,
+      ),
+      scale,
+      turn,
+    );
+  }
 
   /// Past either end of the zoom the map gives a little, and then comes back.
   /// A hard stop feels like a frozen screen.
@@ -357,17 +499,18 @@ class _RideMapState extends State<RideMap> with TickerProviderStateMixin {
       return;
     }
     // A flick carries on for a moment in the way the finger went.
-    final thrown = details.velocity.pixelsPerSecond * 0.12 / view.scale;
+    final thrown = view.fromScreen(details.velocity.pixelsPerSecond * 0.12);
     final to = _kept(
       view.centre - thrown,
       math.min(view.scale, _mostScale(whole)),
+      view.turn,
     );
     if (to != view) _go(to, whole: whole, curve: Motion.easeOut);
   }
 
   void _goClose(_View whole) {
     _following = true;
-    _go(_View(_you, _closeScale(whole)), whole: whole);
+    _go(_View(_you, _closeScale(whole), whole.turn), whole: whole);
   }
 
   @override
@@ -380,12 +523,14 @@ class _RideMapState extends State<RideMap> with TickerProviderStateMixin {
         final whole = _whole(size);
         final view = _view ?? whole;
         final isWhole = _isWhole(view, whole);
-        final stop = view.toScreen(_turned(widget.track.stations.last), size);
+        final stop = view.toScreen(widget.track.stations.last, size);
         final stopSeen = (Offset.zero & size).deflate(8).contains(stop);
         final you = view.toScreen(_shown, size);
         final place = _place;
         final resizing =
-            _pinching || _move.isAnimating && _from?.scale != _to?.scale;
+            _pinching ||
+            _move.isAnimating &&
+                (_from?.scale != _to?.scale || _from?.turn != _to?.turn);
         final showStop = !stopSeen && !isWhole;
         final toStop = '${widget.stops.last.name}, ${widget.kmLeftWords}';
         return Stack(
@@ -409,15 +554,20 @@ class _RideMapState extends State<RideMap> with TickerProviderStateMixin {
                 // What was under the fingers stays under them.
                 final centre =
                     _grabbed -
-                    (details.localFocalPoint - size.center(Offset.zero)) /
-                        scale;
-                setState(() => _view = _kept(centre, scale));
+                    _View(view.centre, scale, view.turn).fromScreen(
+                      details.localFocalPoint - size.center(Offset.zero),
+                    );
+                setState(() => _view = _kept(centre, scale, view.turn));
               },
               onScaleEnd: (details) => _letGo(details, whole),
               onDoubleTapDown: (details) => _pressedAt = details.localPosition,
               onDoubleTap: () => isWhole
                   ? _go(
-                      _View(view.toMap(_pressedAt, size), _closeScale(whole)),
+                      _View(
+                        view.toMap(_pressedAt, size),
+                        _closeScale(whole),
+                        view.turn,
+                      ),
                       whole: whole,
                     )
                   : _goWhole(whole),
@@ -441,12 +591,11 @@ class _RideMapState extends State<RideMap> with TickerProviderStateMixin {
                     place: place,
                     unsure: widget.unsure,
                     view: view,
-                    turn: _turn,
                     you: you,
                     palette: palette,
                     // Names that come and go would flicker on the way, so they
                     // leave first and return where the map comes to rest.
-                    names: _move.isAnimating && _curve == Motion.travel
+                    names: _move.isAnimating && _bigMove
                         ? (2 * (_move.value - 0.5).abs() * 1.6 - 0.6).clamp(
                             0.0,
                             1.0,
@@ -468,9 +617,26 @@ class _RideMapState extends State<RideMap> with TickerProviderStateMixin {
                     color: _colourHere,
                     ground: palette.ground,
                     unsure: widget.unsure,
+                    heading: switch (_heading) {
+                      final heading? => heading + view.turn,
+                      null => null,
+                    },
                     ring: _ring,
                   ),
                 ),
+              ),
+            ),
+            Positioned(
+              left: 14,
+              top: 8,
+              child: _Compass(
+                north: view.turn,
+                next: _facing != _Facing.north
+                    ? 'Turn the map north up'
+                    : _trainTurn == null
+                    ? 'Turn the map back to your ride'
+                    : 'Turn the map the way the train goes',
+                onTap: _pressCompass,
               ),
             ),
             Positioned(
@@ -504,8 +670,9 @@ class _RideMapState extends State<RideMap> with TickerProviderStateMixin {
                           _following = false;
                           _go(
                             _View(
-                              _turned(widget.track.stations.last),
+                              widget.track.stations.last,
                               view.scale,
+                              view.turn,
                             ),
                             whole: whole,
                           );
@@ -523,11 +690,96 @@ class _RideMapState extends State<RideMap> with TickerProviderStateMixin {
       widget.stops[widget.reachedIndex.clamp(0, widget.stops.length - 1)].color;
 }
 
-/// Which way north is, once the map has been turned.
-double northTurn(RideTrack track) {
-  final way = track.stations.last - track.stations.first;
-  return way == Offset.zero ? 0 : math.pi / 2 - way.direction;
+/// Where north is, and the button that puts it at the top. The letter stands
+/// still to be read, and the mark goes round it.
+class _Compass extends StatelessWidget {
+  const _Compass({
+    required this.north,
+    required this.next,
+    required this.onTap,
+  });
+
+  /// Clockwise from the top.
+  final double north;
+
+  /// What a press does, for a screen reader.
+  final String next;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    return Semantics(
+      button: true,
+      label: 'Compass. $next',
+      excludeSemantics: true,
+      child: Pressable(
+        key: const Key('map_compass'),
+        onTap: onTap,
+        scale: 0.94,
+        child: Container(
+          width: 48,
+          height: 48,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: palette.well,
+            shape: BoxShape.circle,
+            boxShadow: _lift,
+          ),
+          child: CustomPaint(
+            painter: _NorthMark(north, palette.action),
+            child: SizedBox.square(
+              dimension: 48,
+              child: Center(
+                child: Text(
+                  'N',
+                  textScaler: TextScaler.noScaling,
+                  style: TextStyle(
+                    fontSize: TypeScale.label,
+                    height: 1,
+                    fontWeight: FontWeight.w700,
+                    color: palette.text,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
+
+class _NorthMark extends CustomPainter {
+  const _NorthMark(this.north, this.color);
+
+  final double north;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    canvas
+      ..translate(size.width / 2, size.height / 2)
+      ..rotate(north)
+      ..drawPath(
+        Path()..addPolygon(const [
+          Offset(0, -21),
+          Offset(5.5, -13),
+          Offset(-5.5, -13),
+        ], true),
+        Paint()..color = color,
+      );
+  }
+
+  @override
+  bool shouldRepaint(_NorthMark old) =>
+      old.north != north || old.color != color;
+}
+
+/// Off the map, for what lies on top of it.
+const _lift = [
+  BoxShadow(color: Color(0x2E000000), blurRadius: 10, offset: Offset(0, 2)),
+];
 
 class _MapButton extends StatelessWidget {
   const _MapButton({
@@ -558,13 +810,7 @@ class _MapButton extends StatelessWidget {
             decoration: BoxDecoration(
               color: palette.well,
               borderRadius: BorderRadius.circular(24),
-              boxShadow: const [
-                BoxShadow(
-                  color: Color(0x2E000000),
-                  blurRadius: 10,
-                  offset: Offset(0, 2),
-                ),
-              ],
+              boxShadow: _lift,
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
@@ -608,6 +854,7 @@ class _YouPainter extends CustomPainter {
     required this.color,
     required this.ground,
     required this.unsure,
+    required this.heading,
     required this.ring,
   }) : super(repaint: ring);
 
@@ -615,6 +862,9 @@ class _YouPainter extends CustomPainter {
   final Color color;
   final Color ground;
   final bool unsure;
+
+  /// On the screen, clockwise from the right.
+  final double? heading;
   final Breath ring;
 
   @override
@@ -628,8 +878,31 @@ class _YouPainter extends CustomPainter {
         radius,
         Paint()..color = color.withValues(alpha: unsure ? 0.22 : 0.4 * (1 - t)),
       )
-      ..drawCircle(at, 13, Paint()..color = ground)
-      ..drawCircle(at, 9, Paint()..color = color);
+      ..drawCircle(at, 13, Paint()..color = ground);
+    // An old place may have a bend behind it by now.
+    if (heading case final heading? when !unsure) {
+      final point = Path()
+        ..addPolygon(const [
+          Offset(23, 0),
+          Offset(12, 8),
+          Offset(12, -8),
+        ], true);
+      canvas
+        ..save()
+        ..translate(at.dx, at.dy)
+        ..rotate(heading)
+        ..drawPath(
+          point,
+          Paint()
+            ..color = ground
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 5
+            ..strokeJoin = StrokeJoin.round,
+        )
+        ..drawPath(point, Paint()..color = color)
+        ..restore();
+    }
+    canvas.drawCircle(at, 9, Paint()..color = color);
   }
 
   @override
@@ -637,6 +910,7 @@ class _YouPainter extends CustomPainter {
       old.at != at ||
       old.color != color ||
       old.ground != ground ||
+      old.heading != heading ||
       old.unsure != unsure;
 }
 
@@ -657,23 +931,17 @@ void _paintGround(
   Size size,
   RailMap map,
   _View view,
-  double turn,
   Palette palette,
 ) {
   final scale = view.scale;
-  final cos = math.cos(turn), sin = math.sin(turn);
   canvas
     ..save()
     ..translate(size.width / 2, size.height / 2)
     ..scale(scale)
-    ..translate(-view.centre.dx, -view.centre.dy)
-    ..rotate(turn);
-  final middle = Offset(
-    view.centre.dx * cos + view.centre.dy * sin,
-    view.centre.dy * cos - view.centre.dx * sin,
-  );
+    ..rotate(view.turn)
+    ..translate(-view.centre.dx, -view.centre.dy);
   final seen = Rect.fromCircle(
-    center: middle,
+    center: view.centre,
     radius: size.bottomRight(Offset.zero).distance / 2 / scale,
   );
   final water = Paint()..color = palette.mapWater;
@@ -716,7 +984,6 @@ class _MapPainter extends CustomPainter {
     required this.place,
     required this.unsure,
     required this.view,
-    required this.turn,
     required this.you,
     required this.palette,
     required this.names,
@@ -737,7 +1004,6 @@ class _MapPainter extends CustomPainter {
   final ({int leg, Offset point, List<Offset> done})? place;
   final bool unsure;
   final _View view;
-  final double turn;
   final Offset you;
   final Palette palette;
 
@@ -752,11 +1018,7 @@ class _MapPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     canvas.clipRect(Offset.zero & size);
     final scale = view.scale;
-    final cos = math.cos(turn), sin = math.sin(turn);
-    Offset screen(Offset p) => view.toScreen(
-      Offset(p.dx * cos - p.dy * sin, p.dx * sin + p.dy * cos),
-      size,
-    );
+    Offset screen(Offset p) => view.toScreen(p, size);
 
     // ---- The ground ---------------------------------------------------------
     if (wide case final wide?) {
@@ -768,7 +1030,7 @@ class _MapPainter extends CustomPainter {
         _still(canvas, size, near, part.clamp(0.0, 1.0));
       }
     } else {
-      _paintGround(canvas, size, map, view, turn, palette);
+      _paintGround(canvas, size, map, view, palette);
     }
 
     // ---- In kilometres -----------------------------------------------------
@@ -776,8 +1038,8 @@ class _MapPainter extends CustomPainter {
       ..save()
       ..translate(size.width / 2, size.height / 2)
       ..scale(scale)
-      ..translate(-view.centre.dx, -view.centre.dy)
-      ..rotate(turn);
+      ..rotate(view.turn)
+      ..translate(-view.centre.dx, -view.centre.dy);
     Paint line(Color color, double width) => Paint()
       ..color = color
       ..style = PaintingStyle.stroke
@@ -847,7 +1109,8 @@ class _MapPainter extends CustomPainter {
     final taken = <Rect>[
       Rect.fromCircle(center: you, radius: 15),
       Rect.fromCircle(center: onScreen[last], radius: 14),
-      // The button in the corner.
+      // The buttons in the corners.
+      const Rect.fromLTRB(0, 0, 66, 60),
       Rect.fromLTRB(size.width - 20 - 112 * text, 0, size.width, 60),
       ?stopButton,
     ];
@@ -1153,19 +1416,25 @@ class _MapPainter extends CustomPainter {
   void _still(Canvas canvas, Size size, _Still still, double opacity) {
     if (opacity == 0) return;
     final grown = view.scale / still.view.scale;
-    canvas.drawImageRect(
-      still.image,
-      Offset.zero &
-          Size(still.image.width.toDouble(), still.image.height.toDouble()),
-      Rect.fromCenter(
-        center: view.toScreen(still.view.centre, size),
-        width: still.size.width * grown,
-        height: still.size.height * grown,
-      ),
-      Paint()
-        ..color = Color.fromRGBO(0, 0, 0, opacity)
-        ..filterQuality = FilterQuality.low,
-    );
+    final at = view.toScreen(still.view.centre, size);
+    canvas
+      ..save()
+      ..translate(at.dx, at.dy)
+      ..rotate(view.turn - still.view.turn)
+      ..drawImageRect(
+        still.image,
+        Offset.zero &
+            Size(still.image.width.toDouble(), still.image.height.toDouble()),
+        Rect.fromCenter(
+          center: Offset.zero,
+          width: still.size.width * grown,
+          height: still.size.height * grown,
+        ),
+        Paint()
+          ..color = Color.fromRGBO(0, 0, 0, opacity)
+          ..filterQuality = FilterQuality.low,
+      )
+      ..restore();
   }
 
   @override

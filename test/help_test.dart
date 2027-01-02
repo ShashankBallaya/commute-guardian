@@ -114,7 +114,10 @@ void main() {
   group('on a ride', () {
     late _Recorder actions;
 
-    Future<FakeRideServiceClient> pump(WidgetTester tester) async {
+    Future<FakeRideServiceClient> pump(
+      WidgetTester tester, {
+      FakeRideServiceClient? ride,
+    }) async {
       RideOrchestration.resetAlertLatches();
       tester.view
         ..physicalSize = const Size(393, 852)
@@ -126,12 +129,14 @@ void main() {
         tester.platformDispatcher.clearAccessibilityFeaturesTestValue,
       );
       actions = _Recorder();
-      final service = FakeRideServiceClient(
-        running: true,
-        originId: 'kalyan',
-        destinationId: 'mulund',
-        reachedIndex: at('kalwa'),
-      );
+      final service =
+          ride ??
+          FakeRideServiceClient(
+            running: true,
+            originId: 'kalyan',
+            destinationId: 'mulund',
+            reachedIndex: at('kalwa'),
+          );
       final db = AppDatabase.inMemory();
       addTearDown(db.close);
       await tester.pumpWidget(
@@ -165,6 +170,22 @@ void main() {
       expect(find.text('Between Kalwa and Thane'), findsOneWidget);
       expect(find.text('Central line, towards CSMT.'), findsOneWidget);
       expect(service.commands, isNot(contains('stopRide')));
+    });
+
+    testWidgets('a HARBOUR train out of CSMT is not called a Kalyan train', (
+      tester,
+    ) async {
+      await pump(
+        tester,
+        ride: FakeRideServiceClient(
+          running: true,
+          originId: 'csmt',
+          destinationId: 'vashi',
+          reachedIndex: 0,
+        ),
+      );
+      expect(find.text('Harbour line, towards Panvel.'), findsOneWidget);
+      expect(find.textContaining('Kalyan'), findsNothing);
     });
 
     testWidgets('each row opens the right thing', (tester) async {
